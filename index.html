@@ -33,7 +33,7 @@
   <div class="ways">
     <section>
       <h2>Host a game</h2>
-      <p>Get a room code to share with 1 to 3 friends. Keep your tab open while you play.</p>
+      <p>Get a room code to share with friends, and fill empty seats with bots. Keep your tab open while you play.</p>
       <button id="create">Create a room</button>
       <button id="resume" class="quiet" hidden></button>
     </section>
@@ -44,7 +44,7 @@
   </div>
   <details>
     <summary>Play on one device</summary>
-    <p>Pass the device around. Type a name for each character in the game.</p>
+    <p>Pass the device around, or play alone against bots. Type a name or tick Bot for each character in the game.</p>
     <form id="localForm"></form>
   </details>
   <button class="link" data-rules>Read the rules</button>
@@ -104,6 +104,8 @@
   <p>Once you have the resources, complete a milestone on your Home Zone, on Weaver Alley, Farm Zone, Fishing Zone or Pagoda, or on any Action space.</p>
   <h3>If you can&rsquo;t pay</h3>
   <p>If a space or card demands something and you can&rsquo;t cover it or its fine, you go back to your Home Zone without collecting salary.</p>
+  <h3>Free travel</h3>
+  <p>Free Ride and the Religious Blessing space take you clockwise to any space, which you then resolve. You collect your salary if you pass or reach your Home Zone.</p>
   <h3>Insurance</h3>
   <p>Covers your next Flooded Farms, Polluted Waters, Floating House Drowns or Flash Flood.</p>
   <button id="rulesClose">Close</button>
@@ -114,6 +116,7 @@
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.18.1/dist/mqtt.min.js" integrity="sha384-gf4djWDygxMaQPbjYqXMQ5debULwSwvKASjpxbwePfeJXOWp/h4naSWT4LEX5FwM" crossorigin="anonymous"></script>
 <script src="js/data.js"></script>
 <script src="js/engine.js"></script>
+<script src="js/bot.js"></script>
 <script src="js/net.js"></script>
 <script src="js/room.js"></script>
 <script src="js/ui.js"></script>

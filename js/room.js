@@ -2,6 +2,7 @@
    checks every request, and sends the result to everyone. Guests only send requests. */
 (function () {
   const CHARS = Object.keys(DDData.CHARACTERS);
+  const BOT_MS = 1100, BOT_BANK_MS = 450; // pause before each bot move, and between bank trades
   const AWAY_MS = 75000; // hidden browser tabs may only wake once a minute
   const SAVE = 'dd-host-room';
 
@@ -11,11 +12,11 @@
   function createHost({ me, name, local, saved, onView, onError, onStatus }) {
     const room = saved || { code: local ? 'LOCAL' : DDNet.newCode(), rev: 0, host: me, local: !!local, players: [], first: CHARS[0], game: null, chat: [] };
     const seen = {};
-    let net = null, timer = null;
+    let net = null, timer = null, botTimer = null, botDue = 0;
 
-    const online = p => room.local || p.cid === room.host || Date.now() - (seen[p.cid] || 0) < AWAY_MS;
+    const online = p => room.local || p.bot || p.cid === room.host || Date.now() - (seen[p.cid] || 0) < AWAY_MS;
     const view = () => ({ code: room.code, rev: room.rev, host: room.host, local: room.local, first: room.first, chat: room.chat,
-      players: room.players.map(p => ({ cid: p.cid, name: p.name, char: p.char, online: online(p) })),
+      players: room.players.map(p => ({ cid: p.cid, name: p.name, char: p.char, bot: !!p.bot, online: online(p) })),
       game: room.game && DD.publicView(room.game) });
 
     function changed() {
@@ -24,6 +25,34 @@
       const v = JSON.parse(JSON.stringify(view()));
       onView(v);
       if (net) net.send({ t: 'state', view: v });
+      planBot();
+    }
+
+    // The host's browser plays the bots, one move at a time so people can follow.
+    const botToMove = () => {
+      const g = room.game;
+      if (!g || g.winner !== null) return -1;
+      const seat = DD.waitingFor(g), p = room.players.find(q => q.char === g.players[seat].char);
+      return p && p.bot ? seat : -1;
+    };
+    function planBot() {
+      if (botDue || botToMove() < 0) return;
+      const g = room.game, walking = g.move && g.move.id === walked ? 0 : g.dice * 190;
+      if (g.move) walked = g.move.id;
+      const wait = (trading ? BOT_BANK_MS : BOT_MS) + walking;
+      botDue = Date.now() + wait;
+      botTimer = setTimeout(playBot, wait);
+    }
+    let walked = 0, trading = false;
+    function playBot() {
+      clearTimeout(botTimer); botDue = 0;
+      const seat = botToMove(), g = room.game;
+      if (seat < 0) return;
+      let a;
+      try { a = DDBot.decide(g, seat); } catch (e) { console.error(e); a = DDBot.fallback(g); }
+      if (DD.apply(g, seat, a)) DD.apply(g, seat, DDBot.fallback(g));
+      trading = a.t === 'bank';
+      changed();
     }
     const cleanName = n => String(n || '').trim().slice(0, 16) || 'Player';
     const freeChar = () => CHARS.find(c => !room.players.some(p => p.char === c));
@@ -59,8 +88,10 @@
         case 'act': {
           if (!room.game) return 'The game has not started.';
           let char = p && p.char;
-          if (room.local) char = m.char;
-          else if (isHost && m.char && m.char !== char) {
+          if (room.local) {
+            if (room.players.some(x => x.bot && x.char === m.char)) return 'A bot plays that character.';
+            char = m.char;
+          } else if (isHost && m.char && m.char !== char) {
             const q = room.players.find(x => x.char === m.char);
             if (!q || online(q)) return 'That player is connected.';
             char = m.char;
@@ -74,6 +105,10 @@
       switch (m.t) {
         case 'first': if (room.players.some(q => q.char === m.char)) room.first = m.char; return changed();
         case 'kick': room.players = room.players.filter(q => q.cid !== m.cid || q.cid === room.host); return changed();
+        case 'bot':
+          if (room.game || !CHARS.includes(m.char) || room.players.some(q => q.char === m.char)) return 'That seat is not open.';
+          room.players.push({ cid: 'bot-' + m.char, name: DDBot.NAMES[m.char], char: m.char, bot: true });
+          return changed();
         case 'start':
           if (room.game) return;
           if (room.players.length < 2) return 'You need at least 2 players.';
@@ -84,16 +119,17 @@
       }
     }
 
-    function setLocalPlayers(list) { room.players = list.map((x, i) => ({ cid: 'local' + i, name: cleanName(x.name), char: x.char })); }
+    function setLocalPlayers(list) { room.players = list.map((x, i) => ({ cid: 'local' + i, name: x.bot ? DDBot.NAMES[x.char] : cleanName(x.name), char: x.char, bot: !!x.bot })); }
 
     const api = {
       isHost: true, code: room.code, setLocalPlayers,
       send(m) { const e = handle(room.local ? room.host : me, m); if (e) onError(e); },
-      close() { clearInterval(timer); if (net) { net.send({ t: 'bye' }); setTimeout(() => net.close(), 300); } }
+      close() { clearInterval(timer); clearTimeout(botTimer); botDue = Infinity; if (net) { net.send({ t: 'bye' }); setTimeout(() => net.close(), 300); } }
     };
 
     if (!room.local) {
       DDNet.join(room.code, me, m => {
+        if (botDue && Date.now() > botDue + 500) playBot(); // timers are slow while the host's tab is hidden
         const before = byCid(m.from) && online(byCid(m.from));
         if (m.t === 'bye') { seen[m.from] = 0; return changed(); }
         seen[m.from] = Date.now();

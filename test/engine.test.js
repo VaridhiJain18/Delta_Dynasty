@@ -2,6 +2,7 @@
 const assert = require('assert');
 const D = require('../js/data.js');
 const DD = require('../js/engine.js');
+const Bot = require('../js/bot.js');
 const RES = Object.keys(D.RESOURCES);
 
 let seed = 1;
@@ -87,7 +88,17 @@ test('gain, skip, temple, festive grounds, seed bank, travel', () => {
   assert.ok(p.res.gold === 0 && p.seed === 'gold');
   DD.land(g, p); assert.strictEqual(p.res.gold, 2);
   [g, p] = landed('Religious Blessing', {}); choose(g, at('School Visit'));
-  assert.ok(p.pos === at('School Visit') && p.res.docs === 1 && p.cash === 1500);
+  assert.ok(p.pos === at('School Visit') && p.res.docs === 1);
+});
+
+test('travel is clockwise and pays salary for passing or reaching home', () => {
+  const go = (from, to) => { const [g, p] = landed(from, {}); choose(g, to); return p; };
+  assert.strictEqual(go('Religious Blessing', at('Government Subsidy')).cash, 1500, 'stops before home');
+  assert.strictEqual(go('Religious Blessing', at('School Visit')).cash, 1700, 'passes home');
+  const p = go('Religious Blessing', HOME); assert.ok(p.cash === 1700 && p.res.cloth === 1, 'lands on home');
+  assert.strictEqual(go('Religious Blessing', at('Pagoda')).cash, 1700, 'nearly a full lap');
+  let [g, q] = carded('freeride', {}); choose(g, at('Government Subsidy')); assert.strictEqual(q.cash, 1500);
+  [g, q] = carded('freeride', {}, (_, x) => { x.pos = 24; }); choose(g, at('School Visit')); assert.strictEqual(q.cash, 1700);
 });
 
 test('home zones: bonus, rent, rent shortage', () => {
@@ -179,6 +190,45 @@ test('seasons last two rounds and skipped turns still count', () => {
   end(); assert.strictEqual(g.turn, 2);
   end(); end(); assert.ok(g.round === 2 && g.season.number === 1);
   end(); end(); end(); end(); assert.ok(g.round === 3 && g.season.number === 2);
+});
+
+test('bots answer trades sensibly', () => {
+  const g = game(), b = g.players[1];
+  const ask = (give, get) => { DD.apply(g, 0, { t: 'offer', to: 1, give, get }); const a = Bot.decide(g, 1, rand); g.trade = null; return a.yes; };
+  assert.strictEqual(ask({ cash: 500 }, { res: { food: 1 } }), true);
+  assert.strictEqual(ask({ cash: 1 }, { res: { oxygen: 1 } }), false);
+  assert.strictEqual(ask({ cash: 500 }, { res: { docs: 1 } }), false, 'has none to give');
+  b.res.gold = 5; const w = g.players[0]; w.done[0] = true; set(w, { cloth: 3, gold: 2, faith: 2 });
+  assert.strictEqual(ask({ cash: 1400 }, { res: { gold: 1 } }), false, 'would hand over the win');
+});
+
+test('computer players finish their games', () => {
+  const stats = {}, began = Date.now();
+  let slowest = 0, offers = 0, turns = 0;
+  for (let i = 0; i < 150; i++) {
+    seed = i * 104729 + 3;
+    const n = 2 + (i % 3), g = game(n);
+    let steps = 0;
+    while (g.winner === null && g.round < 300) {
+      assert.ok(++steps < 40000, 'stuck');
+      const seat = DD.waitingFor(g), before = JSON.stringify(g), t0 = Date.now(), a = Bot.decide(g, seat, rand);
+      slowest = Math.max(slowest, Date.now() - t0);
+      assert.strictEqual(JSON.stringify(g), before, 'deciding changed the game');
+      if (a.t === 'offer') offers++;
+      if (a.t === 'end') turns++;
+      const e = DD.apply(g, seat, a);
+      assert.strictEqual(e, null, e + ' ' + JSON.stringify(a));
+      g.players.forEach(q => assert.ok(q.cash >= 0 && RES.every(r => q.res[r] >= 0), 'negative'));
+    }
+    const s = stats[n] = stats[n] || { un: 0, rounds: [] };
+    if (g.winner === null) s.un++; else s.rounds.push(g.round);
+  }
+  Object.keys(stats).forEach(n => {
+    const s = stats[n]; s.rounds.sort((a, b) => a - b);
+    console.log('   ' + n + ' bots: ' + s.un + ' unfinished, median ' + s.rounds[s.rounds.length >> 1] + ', longest ' + s.rounds[s.rounds.length - 1] + ' rounds');
+  });
+  console.log('   slowest decision ' + slowest + ' ms, ' + (offers / turns).toFixed(2) + ' offers per turn, ' + (Date.now() - began) + ' ms in all');
+  Object.keys(stats).forEach(n => assert.strictEqual(stats[n].un, 0));
 });
 
 /* Random players. They must never get stuck, go negative, or break a rule. */

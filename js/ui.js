@@ -26,7 +26,10 @@
     clearTimeout(toast.timer);
     toast.timer = setTimeout(() => { t.hidden = true; }, 4000);
   }
-  function show(screen) { ['home', 'lobby', 'game'].forEach(s => { $(s).hidden = s !== screen; }); }
+  function show(screen) {
+    if ($(screen).hidden) scrollTo(0, 0);
+    ['home', 'lobby', 'game'].forEach(s => { $(s).hidden = s !== screen; });
+  }
 
   /* ---------- connecting ---------- */
   const common = () => ({ me: session.cid, name: session.name, onView, onError: e => { busy = 0; toast(e); if (view && view.game) renderGame(); }, onStatus });
@@ -91,12 +94,22 @@
     if (!/^[A-Z2-9]{6}$/.test(code)) return toast('Room codes have 6 letters and numbers.');
     if (takeName()) guest(code);
   };
-  $('localForm').innerHTML = CHARS.map(c => '<label class="seat ' + c + '"><span>' + PAWN[c] + ' ' + CHARACTERS[c].name +
-    '</span><input name="' + c + '" maxlength="16" placeholder="Not playing"></label>').join('') + '<button>Start on this device</button>';
+  $('localForm').innerHTML = CHARS.map(c => '<div class="seat ' + c + '"><span>' + PAWN[c] + ' ' + CHARACTERS[c].name +
+    '</span><input name="' + c + '" maxlength="16" placeholder="Not playing" aria-label="' + CHARACTERS[c].name + ' player name">' +
+    '<label><input type="checkbox" name="bot-' + c + '"> Bot</label></div>').join('') + '<button>Start on this device</button>';
+  $('localForm').onchange = e => {
+    if (e.target.type !== 'checkbox') return;
+    const field = $('localForm').elements[e.target.name.slice(4)];
+    field.disabled = e.target.checked;
+    field.placeholder = e.target.checked ? DDBot.NAMES[field.name] : 'Not playing';
+    if (e.target.checked) field.value = '';
+  };
   $('localForm').onsubmit = e => {
     e.preventDefault();
-    const list = CHARS.map(c => ({ char: c, name: e.target.elements[c].value.trim() })).filter(p => p.name);
-    if (list.length < 2) return toast('Enter at least 2 names.');
+    const f = e.target.elements;
+    const list = CHARS.map(c => ({ char: c, name: f[c].value.trim(), bot: f['bot-' + c].checked })).filter(p => p.name || p.bot);
+    if (!list.some(p => !p.bot)) return toast('Enter a name for at least 1 character.');
+    if (list.length < 2) return toast('Add a second name or a bot.');
     room = DDRoom.createHost(Object.assign(common(), { local: true }));
     room.setLocalPlayers(list);
     room.send({ t: 'start' });
@@ -115,18 +128,19 @@
         C.milestones.map(m => '<p><b>' + m.name + '</b> ' + costs(m.cost) + '</p>').join('') +
         '<footer>' + (p ? '<strong>' + esc(p.name) + (p === mine ? ' (you)' : '') + (p.online ? '' : ' (away)') + '</strong>' +
           (isHost && p !== mine ? '<button class="small" data-kick="' + esc(p.cid) + '">Remove</button>' : '')
-          : mine ? '<button data-char="' + c + '">Play as ' + C.name + '</button>' : '<span>Open</span>') + '</footer></article>';
+          : (mine ? '<button data-char="' + c + '" aria-label="Play as ' + C.name + '">Play this</button>' : '<span>Open</span>') +
+            (isHost ? '<button class="small quiet" data-bot="' + c + '">Add bot</button>' : '')) + '</footer></article>';
     }).join('');
     $('first').innerHTML = view.players.map(p => '<option value="' + p.char + '"' + (p.char === view.first ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('');
     $('first').disabled = !isHost;
     $('start').hidden = !isHost;
     $('start').disabled = view.players.length < 2;
-    $('lobbyNote').textContent = !mine ? 'This room is full, so you are watching.' : view.players.length < 2 ? 'Waiting for more players to join.' : isHost ? '' : 'Waiting for the host to start.';
+    $('lobbyNote').textContent = !mine ? 'This room is full, so you are watching.' : view.players.length < 2 ? (isHost ? 'Wait for friends to join, or add a bot.' : 'Waiting for more players to join.') : isHost ? '' : 'Waiting for the host to start.';
   }
   const costs = o => '<span class="costs">' + RES.filter(r => o[r]).map(r => '<span>' + o[r] + icon(r) + '</span>').join('') + '</span>';
   $('seats').onclick = e => {
     const b = e.target.closest('button');
-    if (b) room.send(b.dataset.kick ? { t: 'kick', cid: b.dataset.kick } : { t: 'char', char: b.dataset.char });
+    if (b) room.send(b.dataset.bot ? { t: 'bot', char: b.dataset.bot } : b.dataset.kick ? { t: 'kick', cid: b.dataset.kick } : { t: 'char', char: b.dataset.char });
   };
   $('first').onchange = e => room.send({ t: 'first', char: e.target.value });
   $('start').onclick = () => room.send({ t: 'start' });
@@ -200,7 +214,10 @@
   // The seat this screen controls: mine, everyone's in pass-and-play, or an absent player's if I host.
   function actor() {
     const g = view.game, w = DD.waitingFor(g);
-    if (view.local) return w;
+    if (view.local) { // while a bot decides, stay with the person whose turn it is
+      const person = seat => !view.players.find(q => q.char === g.players[seat].char).bot;
+      return person(w) ? w : person(g.turn) ? g.turn : g.players.findIndex(p => person(p.seat));
+    }
     if (room.isHost && !online(g.players[w].char)) return w;
     return mySeat();
   }

@@ -74,7 +74,7 @@
   }
 
   function nextTurn(g) {
-    g.trade = null; g.card = null; g.dice = null; g.move = null;
+    g.trade = null; g.offers = 0; g.card = null; g.dice = null; g.move = null;
     for (;;) {
       g.turn = (g.turn + 1) % g.players.length;
       if (g.turn === g.starter) {
@@ -89,9 +89,17 @@
     g.stage = 'roll';
   }
 
-  function teleport(g, p, to) {
-    p.pos = to;
+  // Moves clockwise, collecting salary whenever the Home Zone is passed or reached.
+  function advance(g, p, steps) {
+    for (let i = 0; i < steps; i++) {
+      p.pos = (p.pos + 1) % SPACES.length;
+      if (p.pos === CHARACTERS[p.char].home) { p.cash += RULES.salary; log(g, p.name + ' reaches home and collects ' + RULES.salary + ' VND.', 'good'); }
+    }
+  }
+
+  function travelTo(g, p, to) {
     log(g, p.name + ' travels to ' + SPACES[to].name + '.');
+    advance(g, p, (to - p.pos + SPACES.length) % SPACES.length);
     land(g, p);
   }
 
@@ -268,7 +276,7 @@
     insure(g, p, v) { if (v === 'yes') { p.res.gold--; p.insured = true; log(g, p.name + ' buys insurance.', 'good'); } },
     seed(g, p, v) { if (v !== 'no') { p.res[v]--; p.seed = v; log(g, p.name + ' stores ' + one(v) + ' in the Seed Bank.'); } },
     festive(g, p, v) { if (v !== 'no') { p.res.faith--; p.res[v] += 2; log(g, p.name + ' spends 1 Faith and gets 2 ' + RESOURCES[v] + '.', 'good'); } },
-    travel(g, p, v) { teleport(g, p, v); },
+    travel(g, p, v) { travelTo(g, p, v); },
     hostileWho(g, p, v) {
       ask(g, p, 'hostileTake', 'Which resource do you want from ' + g.players[v].name + '?', resOpts(owned(g.players[v])), { to: v });
     },
@@ -398,13 +406,10 @@
     switch (a.t) {
       case 'roll': {
         if (g.stage !== 'roll') return 'You already rolled.';
-        const n = die(6), home = CHARACTERS[me.char].home, from = me.pos;
+        const n = die(6), from = me.pos;
         g.trade = null; g.dice = n; g.stage = 'act';
         log(g, me.name + ' rolls ' + n + '.');
-        for (let i = 0; i < n; i++) {
-          me.pos = (me.pos + 1) % SPACES.length;
-          if (me.pos === home) { me.cash += RULES.salary; log(g, me.name + ' reaches home and collects ' + RULES.salary + ' VND.', 'good'); }
-        }
+        advance(g, me, n);
         g.move = { id: g.nextId++, seat, from, to: me.pos };
         log(g, me.name + ' lands on ' + SPACES[me.pos].name + '.');
         land(g, me);
@@ -440,6 +445,7 @@
         if (!give || !get) return 'That offer is not valid.';
         if (give.empty && get.empty) return 'The offer is empty.';
         if (!covers(me, give)) return 'You do not have that much to give.';
+        g.offers = (g.offers || 0) + 1; // this turn; bots use it to avoid nagging
         g.trade = { id: g.nextId++, from: seat, to: a.to, give, get };
         log(g, me.name + ' offers ' + to.name + ' ' + describe(give) + ' for ' + describe(get) + '.', 'trade');
         return null;
