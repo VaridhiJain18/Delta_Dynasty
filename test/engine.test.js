@@ -1,0 +1,228 @@
+// Run with: node test/engine.test.js
+const assert = require('assert');
+const D = require('../js/data.js');
+const DD = require('../js/engine.js');
+const RES = Object.keys(D.RESOURCES);
+
+let seed = 1;
+const rand = () => { // mulberry32, so every run is the same
+  seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+const reset = () => DD.setRng(rand);
+const dice = (...rolls) => DD.setRng(() => (rolls.length ? (rolls.shift() - 1) / 6 + 0.01 : rand()));
+const pick = a => a[Math.floor(rand() * a.length)];
+const CH = ['weaver', 'shrimp', 'fish', 'teacher'];
+const game = (n = 4) => { reset(); return DD.createGame(CH.slice(0, n).map(c => ({ name: c, char: c })), 'weaver'); };
+const set = (p, res) => RES.forEach(r => { p.res[r] = res[r] || 0; });
+const at = name => D.SPACES.findIndex(s => s.name === name);
+const choose = (g, v) => { const e = DD.apply(g, g.pending.seat, { t: 'choose', id: g.pending.id, v }); assert.strictEqual(e, null, e); };
+const tests = [];
+const test = (n, f) => tests.push([n, f]);
+
+/* A game where the weaver has `res` and has just landed on `space`. */
+function landed(space, res, tweak) {
+  const g = game(), p = g.players[0];
+  set(p, res); g.stage = 'act'; p.pos = at(space);
+  if (tweak) tweak(g, p);
+  DD.land(g, p);
+  return [g, p];
+}
+function carded(id, res, tweak) {
+  const g = game(), p = g.players[0];
+  g.players.forEach(q => set(q, {}));
+  set(p, res); g.stage = 'act'; p.pos = 0;
+  if (tweak) tweak(g, p);
+  DD.cardEffects[id](g, p);
+  return [g, p];
+}
+const HOME = 30;
+
+test('board matches the design', () => {
+  assert.strictEqual(D.SPACES.length, 32);
+  assert.strictEqual(Object.keys(D.CARDS).length, 20);
+  CH.forEach(c => assert.strictEqual(D.SPACES[D.CHARACTERS[c].home].char, c));
+  D.SEASONS.forEach(s => assert.deepStrictEqual(Object.keys(s.prices).sort(), [...RES].sort()));
+  assert.deepStrictEqual(Object.keys(DD.cardEffects).sort(), Object.keys(D.CARDS).sort());
+});
+
+test('spaces that take something: resource, then fallback, then home', () => {
+  D.SPACES.filter(s => s.type === 'lose').forEach(s => {
+    let [, p] = landed(s.name, { [s.res]: 1 });
+    assert.strictEqual(p.res[s.res], 0, s.name);
+    if (s.reward) assert.ok(p.res.cloth === 1 && p.res.food === 1);
+    if (s.alt && s.alt !== 'skip') {
+      [, p] = landed(s.name, { [s.alt]: 1 });
+      assert.strictEqual(p.res[s.alt], 0, s.name + ' fallback');
+      assert.strictEqual(p.pos, at(s.name));
+    }
+    [, p] = landed(s.name, {});
+    if (s.alt === 'skip') assert.strictEqual(p.skip, 1);
+    else { assert.strictEqual(p.pos, HOME, s.name + ' shortage'); assert.strictEqual(p.cash, 1500); }
+  });
+});
+
+test('insurance cancels exactly one disaster', () => {
+  const [g, p] = landed('Insurance Agent', { gold: 1, food: 2 });
+  choose(g, 'yes');
+  assert.ok(p.insured && p.res.gold === 0);
+  p.pos = at('Flooded Farms');
+  DD.land(g, p); assert.strictEqual(p.res.food, 2);
+  DD.land(g, p); assert.strictEqual(p.res.food, 1);
+});
+
+test('gain, skip, temple, festive grounds, seed bank, travel', () => {
+  assert.strictEqual(landed('School Visit', {})[1].res.docs, 1);
+  assert.strictEqual(landed('Tourist Season', {})[1].res.cloth, 1);
+  assert.strictEqual(landed('Government Subsidy', {})[1].res.gold, 1);
+  assert.strictEqual(landed('Drunken Farmer', {})[1].skip, 1);
+  assert.strictEqual(landed('Temple Fortune', { faith: 1 }, () => dice(3))[1].res.faith, 0);
+  assert.strictEqual(landed('Temple Fortune', { faith: 1 }, () => dice(4))[1].res.faith, 2);
+  assert.strictEqual(landed('Temple Fortune', {}, () => dice(1))[1].pos, HOME);
+  let [g, p] = landed('Festive Grounds', { faith: 1 }); choose(g, 'gold');
+  assert.ok(p.res.gold === 2 && p.res.faith === 0);
+  [g, p] = landed('Seed Bank', { gold: 1 }); choose(g, 'gold');
+  assert.ok(p.res.gold === 0 && p.seed === 'gold');
+  DD.land(g, p); assert.strictEqual(p.res.gold, 2);
+  [g, p] = landed('Religious Blessing', {}); choose(g, at('School Visit'));
+  assert.ok(p.pos === at('School Visit') && p.res.docs === 1 && p.cash === 1500);
+});
+
+test('home zones: bonus, rent, rent shortage', () => {
+  let [g, p] = landed('Weaver Alley Home', {}); assert.strictEqual(p.res.cloth, 1);
+  [g, p] = landed('Farm Zone Home', {}); assert.ok(p.cash === 1300 && g.players[1].cash === 1700);
+  [g, p] = landed('Farm Zone Home', {}, (_, q) => { q.cash = 100; });
+  assert.ok(p.cash === 100 && p.pos === HOME && g.players[1].cash === 1500);
+});
+
+test('cards', () => {
+  let g, p, q;
+  [g, p] = carded('hostile', { food: 1 }, h => set(h.players[1], { gold: 1, wood: 1 })); q = g.players[1];
+  choose(g, 'wood'); assert.strictEqual(g.pending.seat, 1); choose(g, 'yes');
+  assert.ok(p.res.wood === 1 && p.res.food === 0 && q.res.food === 1 && q.res.gold === 1);
+  [g, p] = carded('hostile', { food: 1 }, h => set(h.players[1], { gold: 1, wood: 1 })); q = g.players[1];
+  choose(g, 'wood'); choose(g, 'no'); assert.ok(q.res.gold === 0 && q.res.wood === 1 && p.res.food === 1);
+  [g, p] = carded('gambling', { gold: 1 }); dice(2, 2, 1, 5); choose(g, 2); assert.ok(p.res.gold === 0 && g.players[2].res.gold === 1);
+  [g, p] = carded('roadblock', {}, (h, x) => { x.pos = 7; }); assert.ok(/Road Blocked/.test(DD.apply(g, 0, { t: 'bank', res: 'gold', dir: 'buy' })));
+  g.round++; assert.strictEqual(DD.apply(g, 0, { t: 'bank', res: 'gold', dir: 'buy' }), null);
+  [g, p] = carded('flood', { food: 2 }, h => { h.players[1].res.food = 1; h.players[1].insured = true; });
+  assert.ok(p.res.food === 1 && g.players[1].res.food === 1 && !g.players[1].insured && g.players[2].res.food === 0);
+  assert.strictEqual(carded('raid', { docs: 1 })[1].res.docs, 0);
+  assert.strictEqual(carded('raid', {})[1].pos, HOME);
+  [g, p] = carded('bribe', { gold: 1 }); choose(g, 'yes'); assert.ok(p.res.docs === 1 && p.res.gold === 0);
+  [g, p] = carded('gifts', { gold: 1, food: 1 }, h => { set(h.players[1], { wood: 1, docs: 1 }); set(h.players[3], { faith: 1 }); });
+  choose(g, 'gold'); assert.strictEqual(g.pending.seat, 1); choose(g, 'wood');
+  assert.ok(g.players[1].res.gold === 1 && g.players[2].res.wood === 1 && p.res.faith === 1 && !g.pending);
+  [g, p] = carded('goldtax', { gold: 3 }, h => { h.players[1].res.gold = 1; }); choose(g, 3); assert.ok(p.res.gold === 2 && g.players[3].res.gold === 1);
+  [g, p] = carded('goldtax', { gold: 1 }, h => h.players.forEach(x => { x.res.gold = 1; })); choose(g, 1); choose(g, 0); assert.ok(p.res.gold === 2 && g.players[1].res.gold === 0);
+  assert.strictEqual(carded('goldtax', {})[0].pending, null);
+  assert.strictEqual(carded('bureaucrat', {})[1].res.docs, 1);
+  [[2, 0], [3, 1], [4, 1], [5, 2]].forEach(([r, n]) => assert.strictEqual(carded('debris', {}, () => dice(r))[1].res.cloth, n));
+  [g, p] = carded('eating', { food: 2 }, h => set(h.players[1], { gold: 1, wood: 1, docs: 1 })); q = g.players[1];
+  choose(g, 0); choose(g, 1); assert.strictEqual(g.pending.seat, 1); choose(g, 'docs'); assert.ok(p.res.gold === 1 && p.res.docs === 1 && q.res.wood === 1);
+  [g, p] = carded('scholar', { docs: 1 }); choose(g, 'yes'); assert.ok(p.res.faith === 2 && p.res.docs === 0);
+  [g, p] = carded('blackmkt', { faith: 1, wood: 1 }); assert.ok(!g.pending.options.some(o => o.v === 'faith')); choose(g, 'wood'); assert.ok(p.res.gold === 2 && p.res.faith === 0 && p.res.wood === 0);
+  assert.ok(carded('surplus', {})[0].players.every(x => x.res.food === 1));
+  [g, p] = carded('corrupt', { gold: 2 }); choose(g, 'yes'); assert.ok(p.res.gold === 0 && p.skip === 0);
+  assert.strictEqual(carded('corrupt', { gold: 1 })[1].skip, 1);
+  assert.ok(carded('blessing', {})[0].players.every(x => x.res.faith === 1));
+  [g, p] = carded('smuggler', {}, h => set(h.players[2], { gold: 1, wood: 1 })); choose(g, 'gold'); assert.strictEqual(p.res.gold, 1);
+  [g, p] = carded('farming', { oxygen: 1 }); choose(g, 'oxygen'); assert.strictEqual(p.res.food, 1);
+  [g, p] = carded('freeride', {}); choose(g, at('Government Subsidy')); assert.strictEqual(p.res.gold, 1);
+  [g, p] = carded('donation', { cloth: 1 }); choose(g, 3); assert.strictEqual(g.players[3].res.cloth, 1);
+  assert.strictEqual(carded('donation', {})[1].pos, HOME);
+});
+
+test('salary once per lap, and bank trading only on the shown resources', () => {
+  const g = game(), p = g.players[0];
+  p.pos = 29; dice(1); assert.strictEqual(DD.apply(g, 0, { t: 'roll' }), null);
+  assert.ok(p.pos === HOME && p.cash === 1700 && p.res.cloth === 3);
+  assert.strictEqual(DD.apply(g, 0, { t: 'bank', res: 'cloth', dir: 'sell' }), null);
+  assert.ok(DD.apply(g, 0, { t: 'bank', res: 'wood', dir: 'buy' }));
+  assert.ok(DD.apply(g, 0, { t: 'roll' }));
+  assert.ok(DD.apply(g, 1, { t: 'end' }));
+});
+
+test('player trades', () => {
+  const g = game(), [a, b] = g.players;
+  const offer = (give, get) => DD.apply(g, 0, { t: 'offer', to: 1, give, get });
+  assert.ok(offer({ cash: 9999 }, {}));
+  assert.ok(offer({ cash: -5 }, { cash: 10 }));
+  assert.ok(offer({ res: { gold: 0.5 } }, {}));
+  assert.ok(offer({ cash: '5' }, {}));
+  assert.ok(offer({}, {}));
+  assert.ok(DD.apply(g, 1, { t: 'offer', to: 0, give: { cash: 1 }, get: {} }));
+  assert.strictEqual(offer({ cash: 100, res: { gold: 1 } }, { res: { oxygen: 2 } }), null);
+  assert.ok(DD.apply(g, 2, { t: 'answer', id: g.trade.id, yes: true }));
+  assert.strictEqual(DD.apply(g, 1, { t: 'answer', id: g.trade.id, yes: true }), null);
+  assert.ok(a.cash === 1400 && b.cash === 1600 && a.res.oxygen === 2 && b.res.gold === 1 && !g.trade);
+});
+
+test('milestones and winning', () => {
+  const g = game(), p = g.players[0];
+  set(p, { cloth: 6, gold: 6, docs: 2, faith: 2 });
+  assert.ok(DD.apply(g, 0, { t: 'claim', i: 0 }), 'not before rolling');
+  g.stage = 'act'; p.pos = 7; assert.ok(DD.apply(g, 0, { t: 'claim', i: 0 }), 'not at a market');
+  p.pos = 6; assert.ok(DD.apply(g, 0, { t: 'claim', i: 0 }), 'not at someone else\u2019s home');
+  p.pos = 10; assert.strictEqual(DD.apply(g, 0, { t: 'claim', i: 0 }), null);
+  assert.ok(DD.apply(g, 0, { t: 'claim', i: 0 }), 'not twice');
+  p.pos = 0; assert.strictEqual(DD.apply(g, 0, { t: 'claim', i: 1 }), null);
+  assert.ok(g.winner === 0 && total(p) === 0 && DD.apply(g, 0, { t: 'end' }));
+});
+const total = p => RES.reduce((s, r) => s + p.res[r], 0);
+
+test('seasons last two rounds and skipped turns still count', () => {
+  const g = game(), end = () => { g.stage = 'act'; DD.apply(g, g.turn, { t: 'end' }); };
+  g.players[1].skip = 1;
+  end(); assert.strictEqual(g.turn, 2);
+  end(); end(); assert.ok(g.round === 2 && g.season.number === 1);
+  end(); end(); end(); end(); assert.ok(g.round === 3 && g.season.number === 2);
+});
+
+/* Random players. They must never get stuck, go negative, or break a rule. */
+test('bot games', () => {
+  const stats = {};
+  for (let i = 0; i < 1200; i++) {
+    seed = i * 7919 + 1;
+    const n = 2 + (i % 3);
+    let g = game(n), steps = 0;
+    while (g.winner === null && g.round < 400) {
+      assert.ok(++steps < 60000, 'stuck');
+      const seat = DD.waitingFor(g), p = g.players[seat];
+      const intruder = (seat + 1) % n;
+      let a;
+      if (g.pending) a = { t: 'choose', id: g.pending.id, v: pick(g.pending.options).v };
+      else if (g.trade) a = { t: 'answer', id: g.trade.id, yes: rand() < 0.5 };
+      else if (g.stage === 'roll') a = rand() < 0.1
+        ? { t: 'offer', to: intruder, give: { cash: Math.min(p.cash, 100) }, get: { res: { [pick(RES)]: 1 } } } : { t: 'roll' };
+      else {
+        const c = DD.claimable(g), need = {};
+        D.CHARACTERS[p.char].milestones.forEach((m, k) => { if (!p.done[k]) RES.forEach(r => { need[r] = (need[r] || 0) + (m.cost[r] || 0); }); });
+        const buy = DD.bankList(g).filter(r => p.res[r] < need[r] && p.cash >= DD.price(g, r));
+        const sell = DD.bankList(g).filter(r => p.res[r] > need[r]);
+        a = c.length ? { t: 'claim', i: c[0] } : buy.length ? { t: 'bank', res: pick(buy), dir: 'buy' }
+          : sell.length ? { t: 'bank', res: pick(sell), dir: 'sell' } : { t: 'end' };
+      }
+      if (steps % 50 === 0) assert.ok(DD.apply(g, intruder, a), 'an off-turn action was accepted');
+      const e = DD.apply(g, seat, a);
+      if (e && a.t === 'answer') { DD.apply(g, seat, { t: 'answer', id: a.id, yes: false }); } else assert.strictEqual(e, null, e);
+      g.players.forEach(q => { assert.ok(q.cash >= 0 && RES.every(r => Number.isInteger(q.res[r]) && q.res[r] >= 0), 'negative'); });
+      if (steps % 20 === 0) g = JSON.parse(JSON.stringify(g)); // survives save and load
+    }
+    const s = stats[n] = stats[n] || { games: 0, unfinished: 0, rounds: [] };
+    s.games++;
+    if (g.winner === null) s.unfinished++; else s.rounds.push(g.round);
+  }
+  Object.keys(stats).forEach(n => {
+    const s = stats[n]; s.rounds.sort((a, b) => a - b);
+    console.log('   ' + n + ' players: ' + s.games + ' games, ' + s.unfinished + ' unfinished, median ' + s.rounds[s.rounds.length >> 1] + ' rounds');
+    assert.strictEqual(s.unfinished, 0);
+  });
+});
+
+let failed = 0;
+tests.forEach(([n, f]) => { try { f(); console.log('ok   ' + n); } catch (e) { failed++; console.log('FAIL ' + n + '\n' + e.stack); } });
+console.log(failed ? failed + ' failed' : 'all passed');
+process.exitCode = failed ? 1 : 0;

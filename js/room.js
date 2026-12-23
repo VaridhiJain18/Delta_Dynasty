@@ -1,0 +1,158 @@
+/* A room: the lobby plus the game. The host's browser is the referee. It holds the real state,
+   checks every request, and sends the result to everyone. Guests only send requests. */
+(function () {
+  const CHARS = Object.keys(DDData.CHARACTERS);
+  const AWAY_MS = 75000; // hidden browser tabs may only wake once a minute
+  const SAVE = 'dd-host-room';
+
+  const loadSaved = () => { try { return JSON.parse(localStorage.getItem(SAVE)); } catch (e) { return null; } };
+
+  // The host's side. Also used on its own for pass-and-play.
+  function createHost({ me, name, local, saved, onView, onError, onStatus }) {
+    const room = saved || { code: local ? 'LOCAL' : DDNet.newCode(), rev: 0, host: me, local: !!local, players: [], first: CHARS[0], game: null, chat: [] };
+    const seen = {};
+    let net = null, timer = null;
+
+    const online = p => room.local || p.cid === room.host || Date.now() - (seen[p.cid] || 0) < AWAY_MS;
+    const view = () => ({ code: room.code, rev: room.rev, host: room.host, local: room.local, first: room.first, chat: room.chat,
+      players: room.players.map(p => ({ cid: p.cid, name: p.name, char: p.char, online: online(p) })),
+      game: room.game && DD.publicView(room.game) });
+
+    function changed() {
+      room.rev++;
+      if (!room.local) try { localStorage.setItem(SAVE, JSON.stringify(room)); } catch (e) { /* private mode: no resume */ }
+      const v = JSON.parse(JSON.stringify(view()));
+      onView(v);
+      if (net) net.send({ t: 'state', view: v });
+    }
+    const cleanName = n => String(n || '').trim().slice(0, 16) || 'Player';
+    const freeChar = () => CHARS.find(c => !room.players.some(p => p.char === c));
+    const byCid = cid => room.players.find(p => p.cid === cid);
+
+    // Returns an error string, or nothing.
+    function handle(cid, m) {
+      const isHost = cid === room.host, p = byCid(cid);
+      switch (m.t) {
+        case 'hello':
+          if (!p && !room.game && room.players.length < 4) room.players.push({ cid, name: cleanName(m.name), char: freeChar() });
+          return changed();
+        case 'char':
+          if (room.game || !p || !CHARS.includes(m.char)) return 'You cannot change character now.';
+          if (room.players.some(q => q !== p && q.char === m.char)) return 'That character is taken.';
+          if (room.first === p.char) room.first = m.char;
+          p.char = m.char;
+          return changed();
+        case 'seat': { // someone returns on a new tab or device and takes over an absent player's seat
+          const q = room.game && room.players.find(x => x.char === m.char);
+          if (!q || p) return 'That seat is not available.';
+          if (online(q)) return q.name + ' is still connected.';
+          q.cid = cid;
+          return changed();
+        }
+        case 'chat': {
+          const text = String(m.text || '').trim().slice(0, 200);
+          if (!text || !p) return;
+          room.chat.push({ name: p.name, char: p.char, text });
+          room.chat = room.chat.slice(-40);
+          return changed();
+        }
+        case 'act': {
+          if (!room.game) return 'The game has not started.';
+          let char = p && p.char;
+          if (room.local) char = m.char;
+          else if (isHost && m.char && m.char !== char) {
+            const q = room.players.find(x => x.char === m.char);
+            if (!q || online(q)) return 'That player is connected.';
+            char = m.char;
+          }
+          const seat = room.game.players.findIndex(q => q.char === char);
+          const err = DD.apply(room.game, seat, m.a);
+          return err || changed();
+        }
+      }
+      if (!isHost) return 'Only the host can do that.';
+      switch (m.t) {
+        case 'first': if (room.players.some(q => q.char === m.char)) room.first = m.char; return changed();
+        case 'kick': room.players = room.players.filter(q => q.cid !== m.cid || q.cid === room.host); return changed();
+        case 'start':
+          if (room.game) return;
+          if (room.players.length < 2) return 'You need at least 2 players.';
+          if (!room.players.some(q => q.char === room.first)) room.first = room.players[0].char;
+          room.game = DD.createGame(room.players, room.first);
+          return changed();
+        case 'lobby': room.game = null; room.chat = []; return changed();
+      }
+    }
+
+    function setLocalPlayers(list) { room.players = list.map((x, i) => ({ cid: 'local' + i, name: cleanName(x.name), char: x.char })); }
+
+    const api = {
+      isHost: true, code: room.code, setLocalPlayers,
+      send(m) { const e = handle(room.local ? room.host : me, m); if (e) onError(e); },
+      close() { clearInterval(timer); if (net) { net.send({ t: 'bye' }); setTimeout(() => net.close(), 300); } }
+    };
+
+    if (!room.local) {
+      DDNet.join(room.code, me, m => {
+        const before = byCid(m.from) && online(byCid(m.from));
+        if (m.t === 'bye') { seen[m.from] = 0; return changed(); }
+        seen[m.from] = Date.now();
+        if (m.t === 'ping') {
+          if (before === false) return changed();
+          if (m.rev !== room.rev) net.send({ t: 'state', view: view() });
+          return;
+        }
+        if (m.t === 'state' || m.t === 'err') return;
+        const e = handle(m.from, m);
+        if (e) net.send({ t: 'err', to: m.from, text: e });
+        else if (before === false && m.t !== 'hello') changed();
+      }, n => { onStatus(n ? 'ok' : 'offline'); if (n) changed(); }).then(n => { net = n; });
+      let last = '';
+      timer = setInterval(() => {
+        const now = room.players.map(online).join();
+        if (now !== last) { last = now; changed(); } else if (net) net.send({ t: 'beat', rev: room.rev });
+      }, 5000);
+      setTimeout(() => { if (!saved) handle(me, { t: 'hello', name }); else changed(); }, 0); // after the caller has the room
+    }
+    return api;
+  }
+
+  function createGuest({ me, name, code, onView, onError, onStatus }) {
+    let net = null, rev = -1, hostSeen = 0, status = '';
+    const say = s => { if (s !== status) { status = s; onStatus(s); } };
+    DDNet.join(code, me, m => {
+      if (m.t === 'state') {
+        hostSeen = Date.now(); say('ok');
+        if (m.view.rev > rev) { rev = m.view.rev; onView(m.view); }
+      } else if (m.t === 'beat') {
+        hostSeen = Date.now(); say('ok');
+        if (m.rev !== rev) net.send({ t: 'ping', rev });
+      } else if (m.t === 'err' && m.to === me) onError(m.text);
+      else if (m.t === 'bye' && m.from === hostCid()) { hostSeen = 0; say('nohost'); }
+    }, n => {
+      if (!n) return say('offline');
+      say(hostSeen ? 'ok' : 'finding');
+      net.send({ t: 'hello', name });
+    }).then(n => { net = n; });
+    let hostId = null;
+    const hostCid = () => hostId;
+    const inner = onView;
+    onView = v => { hostId = v.host; inner(v); };
+    const began = Date.now();
+    const timer = setInterval(() => {
+      if (!net) return;
+      if (hostSeen) { net.send({ t: 'ping', rev }); if (Date.now() - hostSeen > AWAY_MS) say('nohost'); }
+      else {
+        if (status !== 'offline') net.send({ t: 'hello', name });
+        if (Date.now() - began > 15000 && status === 'finding') say('nohost');
+      }
+    }, 5000);
+    return {
+      isHost: false, code,
+      send(m) { if (net) net.send(m); },
+      close() { clearInterval(timer); if (net) { net.send({ t: 'bye' }); setTimeout(() => net.close(), 300); } }
+    };
+  }
+
+  window.DDRoom = { createHost, createGuest, loadSaved, forget: () => localStorage.removeItem(SAVE) };
+})();
