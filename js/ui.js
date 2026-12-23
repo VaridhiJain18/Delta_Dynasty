@@ -341,7 +341,7 @@
   function fillTrade() {
     const g = view.game, me = g.players[g.turn], to = g.players[+$('tradeTo').value];
     const col = (id, p) => {
-      const row = (k, label, max, step) => '<label>' + label + '<input type="number" inputmode="numeric" min="0" step="' + step + '" max="' + max + '" value="0" data-k="' + k + '"><small>of ' + max + '</small></label>';
+      const row = (k, label, max, step) => '<label><span>' + label + '</span><input type="number" inputmode="numeric" min="0" step="' + step + '" max="' + max + '" value="0" data-k="' + k + '"><small>of ' + max + '</small></label>';
       $(id).innerHTML = row('cash', 'VND', p.cash, 1) + RES.map(r => row(r, icon(r) + ' ' + RESOURCES[r], p.res[r], 1)).join('');
     };
     col('give', me); col('get', to);
