@@ -14,7 +14,7 @@ If someone refreshes, they keep their seat. If they close the tab, they can open
 
 This is version 1: the printed game as designed, including its known balance problems, such as making endless money by trading with the bank. Those get fixed next.
 
-**The bank prices are placeholders.** The original seasonal trade table still has to be added in [js/data.js](js/data.js), under `SEASONS`. Then set `PRICES_ARE_PLACEHOLDER` to `false`.
+Bank prices are the four original season tables, in [js/data.js](js/data.js) under `SEASONS`.
 
 ## Where the rules needed a decision
 
@@ -22,7 +22,8 @@ This is version 1: the printed game as designed, including its known balance pro
 |---|---|
 | Two-arrow spaces | Buy or sell the two resources shown, at the seasonal price. Markets trade all seven. |
 | Bank trades and milestones | Only after rolling. Player trades work any time in your turn. |
-| Salary | 200 VND for passing or landing on your Home Zone |
+| Money | In thousands of VND, like the price tables: 1,500k to start, 200k rent |
+| Salary | 200k VND for passing or landing on your Home Zone |
 | Where milestones can be completed | Your own Home Zone, the four Named Zones, or any Action space |
 | "If none, pay" | The first resource is taken if you have it, otherwise the second. With neither, you go home without salary or the home bonus. |
 | Boat Workshop | 1 Wood gets 1 Cloth and 1 Food. Paying the 1 Gold fine gets nothing. |

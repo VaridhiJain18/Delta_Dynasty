@@ -7,13 +7,16 @@
   const RES = Object.keys(RESOURCES);
   const NAMES = { weaver: 'Mai (bot)', shrimp: 'Tuan (bot)', fish: 'Hai (bot)', teacher: 'Amina (bot)' };
 
-  // How bots value things, in VND.
+  // How bots value things. Everything scales with the average bank price.
   const NEEDED = 1.4, SPARE = 0.8;  // times the average price: a resource they still need, or don't
-  const MILESTONE = 500, SKIPPED_TURN = 250, INSURED = 180;
+  const BARGAIN = 0.85;             // times the average price: cheap enough to buy and resell later
+  const FAIR = 1.1, PEAK = 1.3;     // worth paying for something needed; worth selling even that
   const OFFER_CHANCE = 0.35;        // per turn, when another player has something they need
 
   const average = {};
   RES.forEach(r => { average[r] = SEASONS.reduce((s, x) => s + x.prices[r], 0) / SEASONS.length; });
+  const typical = RES.reduce((s, r) => s + average[r], 0) / RES.length;
+  const MILESTONE = 3.5 * typical, SKIPPED_TURN = 1.7 * typical, INSURED = 1.2 * typical;
   const undone = p => CHARACTERS[p.char].milestones.filter((m, i) => !p.done[i]);
   const need = (p, r) => undone(p).reduce((s, m) => s + (m.cost[r] || 0), 0);
 
@@ -74,12 +77,18 @@
     const goals = undone(p).sort((a, b) => gap(a) - gap(b));
     const wanted = r => p.res[r] < need(p, r);
     const first = goals.length ? bank.filter(r => p.res[r] < (goals[0].cost[r] || 0)) : [];
-    const buy = first.concat(bank.filter(wanted)).find(r => p.cash >= DD.price(g, r));
+    const rate = r => DD.price(g, r) / average[r];
+    // Wait out expensive seasons, unless this purchase leaves the milestone nearly paid for.
+    const close = goals.length && gap(goals[0]) <= 2 * typical;
+    const buy = first.concat(bank.filter(wanted)).find(r => p.cash >= DD.price(g, r) && (rate(r) <= FAIR || (close && first.includes(r))));
     if (buy) return { t: 'bank', res: buy, dir: 'buy' };
-    // Sell spares at a good price, or at any price when short of cash.
+    // Sell spares above their average price, or near it when short of cash, and anything at its peak. Then put what is left into
+    // bargains for a later season. The two price ranges never overlap, so this always ends.
     const short = p.cash < RES.reduce((s, r) => s + Math.max(0, need(p, r) - p.res[r]) * average[r], 0);
-    const sell = bank.find(r => p.res[r] > need(p, r) && (short || DD.price(g, r) > average[r]));
-    return sell ? { t: 'bank', res: sell, dir: 'sell' } : null;
+    const sell = bank.find(r => p.res[r] > 0 && (p.res[r] > need(p, r) ? rate(r) > (short ? BARGAIN : 1) : rate(r) >= PEAK && !close));
+    if (sell) return { t: 'bank', res: sell, dir: 'sell' };
+    const bargain = bank.filter(r => rate(r) <= BARGAIN && p.cash >= DD.price(g, r)).sort((a, b) => rate(a) - rate(b))[0];
+    return bargain ? { t: 'bank', res: bargain, dir: 'buy' } : null;
   }
 
   /* ---------- trading with players ---------- */
@@ -101,7 +110,7 @@
     if (g.offers || rand() > OFFER_CHANCE) return null;
     const deals = [];
     RES.filter(r => p.res[r] < need(p, r)).forEach(r => {
-      const cash = Math.round(average[r] * 1.15 / 10) * 10;
+      const cash = Math.round(average[r] * 1.15 / 50) * 50;
       if (p.cash >= cash) g.players.forEach(q => { if (q !== p && q.res[r] > need(q, r)) deals.push({ t: 'offer', to: q.seat, give: { cash }, get: { res: { [r]: 1 } } }); });
     });
     return deals.length ? deals[Math.floor(rand() * deals.length)] : null;

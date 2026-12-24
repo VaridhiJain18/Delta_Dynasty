@@ -1,6 +1,9 @@
 /* Delta Dynasty: all the numbers, spaces, cards and characters.
    To rebalance the game, this is the file to edit. */
 (function (root) {
+  // All money is in thousands of VND: 1500 means 1,500k.
+  const money = n => n.toLocaleString('en-US') + 'k VND';
+
   const RULES = {
     startCash: 1500,
     salary: 200,          // passing or landing on your own Home Zone
@@ -14,18 +17,17 @@
     docs: 'Docs', cloth: 'Cloth', wood: 'Wood'
   };
 
-  /* PLACEHOLDER PRICES. The original seasonal trade table still has to be filled in.
+  /* Bank prices in thousands of VND, from the original price tables.
      The bank buys and sells at the same price. */
-  const PRICES_ARE_PLACEHOLDER = true;
   const SEASONS = [
     { id: 'festive', name: 'Festive Season', char: 'weaver',
-      prices: { gold: 200, food: 150, oxygen: 120, faith: 120, docs: 150, cloth: 200, wood: 100 } },
+      prices: { gold: 700, docs: 600, food: 400, cloth: 800, oxygen: 500, wood: 400, faith: 600 } },
     { id: 'harvest', name: 'Harvest Season', char: 'shrimp',
-      prices: { gold: 200, food: 50, oxygen: 200, faith: 120, docs: 150, cloth: 120, wood: 100 } },
+      prices: { gold: 600, docs: 500, food: 500, cloth: 500, oxygen: 800, wood: 600, faith: 500 } },
+    { id: 'pilgrim', name: 'Pilgrim Season', char: 'teacher',
+      prices: { gold: 600, docs: 600, food: 500, cloth: 600, oxygen: 500, wood: 400, faith: 800 } },
     { id: 'fishing', name: 'Fishing Season', char: 'fish',
-      prices: { gold: 250, food: 100, oxygen: 120, faith: 120, docs: 150, cloth: 120, wood: 200 } },
-    { id: 'pilgrimage', name: 'Pilgrimage Season', char: 'teacher',
-      prices: { gold: 200, food: 100, oxygen: 120, faith: 200, docs: 200, cloth: 120, wood: 100 } }
+      prices: { gold: 500, docs: 400, food: 600, cloth: 500, oxygen: 400, wood: 800, faith: 500 } }
   ];
 
   // Listed in turn order.
@@ -130,6 +132,6 @@
     donation:   { name: 'Donation Drive', text: 'Donate 1 Cloth to player of your choice.' }
   };
 
-  root.DDData = { RULES, RESOURCES, SEASONS, PRICES_ARE_PLACEHOLDER, CHARACTERS, SPACES, CARDS };
+  root.DDData = { RULES, RESOURCES, SEASONS, money, CHARACTERS, SPACES, CARDS };
   if (typeof module !== 'undefined') module.exports = root.DDData;
 })(typeof window !== 'undefined' ? window : globalThis);

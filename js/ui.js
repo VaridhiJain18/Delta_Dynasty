@@ -1,6 +1,6 @@
 /* Screens, board drawing and input. */
 (function () {
-  const { RULES, RESOURCES, SEASONS, CHARACTERS, SPACES, CARDS, PRICES_ARE_PLACEHOLDER } = DDData;
+  const { RULES, RESOURCES, SEASONS, CHARACTERS, SPACES, CARDS, money: vnd } = DDData;
   const RES = Object.keys(RESOURCES), CHARS = Object.keys(CHARACTERS);
   const PAWN = { weaver: '\u{1F9F6}', shrimp: '\u{1F990}', fish: '\u{1F41F}', teacher: '\u{1F4D6}' };
   const GLYPH = { action: '\u26A0\uFE0F', market: '\u{1F6D2}', skip: '\u{1F37A}', travel: '\u{1F9ED}', seedbank: '\u{1F331}', temple: '\u{1F3B2}', insurance: '\u{1F6E1}\uFE0F' };
@@ -9,7 +9,6 @@
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const icon = r => '<svg class="ic" role="img" aria-label="' + RESOURCES[r] + '"><use href="#i-' + r + '"/></svg>';
-  const vnd = n => n.toLocaleString('en-US') + ' VND';
 
   let room = null, view = null, info = null, busy = 0, lastMoveId = 0;
   const shown = {}; // seat -> space where the pawn is drawn
@@ -332,9 +331,8 @@
     $('prices').innerHTML = RES.map(r => {
       const c = DD.price(g, r), on = list.includes(r);
       const b = (dir, ok) => '<button class="small" ' + (ok ? '' : 'disabled ') + 'data-act="' + esc(JSON.stringify({ t: 'bank', res: r, dir })) + '" aria-label="' + dir + ' 1 ' + RESOURCES[r] + '">' + (dir === 'buy' ? 'Buy' : 'Sell') + '</button>';
-      return '<tr><td>' + icon(r) + ' ' + RESOURCES[r] + '</td><td class="num">' + c + '</td><td class="deal">' + (on ? b('buy', p.cash >= c) + b('sell', p.res[r] > 0) : '') + '</td></tr>';
+      return '<tr><td>' + icon(r) + ' ' + RESOURCES[r] + '</td><td class="num">' + c + 'k</td><td class="deal">' + (on ? b('buy', p.cash >= c) + b('sell', p.res[r] > 0) : '') + '</td></tr>';
     }).join('');
-    $('placeholder').hidden = !PRICES_ARE_PLACEHOLDER;
   }
 
   $('side').addEventListener('click', e => {
@@ -359,7 +357,7 @@
     const g = view.game, me = g.players[g.turn], to = g.players[+$('tradeTo').value];
     const col = (id, p) => {
       const row = (k, label, max, step) => '<label><span>' + label + '</span><input type="number" inputmode="numeric" min="0" step="' + step + '" max="' + max + '" value="0" data-k="' + k + '"><small>of ' + max + '</small></label>';
-      $(id).innerHTML = row('cash', 'VND', p.cash, 1) + RES.map(r => row(r, icon(r) + ' ' + RESOURCES[r], p.res[r], 1)).join('');
+      $(id).innerHTML = row('cash', 'k VND', p.cash, 1) + RES.map(r => row(r, icon(r) + ' ' + RESOURCES[r], p.res[r], 1)).join('');
     };
     col('give', me); col('get', to);
     $('getTitle').textContent = 'You get from ' + to.name;

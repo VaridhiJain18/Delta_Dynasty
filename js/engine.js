@@ -3,7 +3,7 @@
    answered with {t:'choose', id, v}. */
 (function (root) {
   const D = root.DDData || require('./data.js');
-  const { RULES, RESOURCES, SEASONS, CHARACTERS, SPACES, CARDS } = D;
+  const { RULES, RESOURCES, SEASONS, CHARACTERS, SPACES, CARDS, money } = D;
   const RES = Object.keys(RESOURCES);
   const CHAR_ORDER = Object.keys(CHARACTERS);
 
@@ -93,7 +93,7 @@
   function advance(g, p, steps) {
     for (let i = 0; i < steps; i++) {
       p.pos = (p.pos + 1) % SPACES.length;
-      if (p.pos === CHARACTERS[p.char].home) { p.cash += RULES.salary; log(g, p.name + ' reaches home and collects ' + RULES.salary + ' VND.', 'good'); }
+      if (p.pos === CHARACTERS[p.char].home) { p.cash += RULES.salary; log(g, p.name + ' reaches home and collects ' + money(RULES.salary) + '.', 'good'); }
     }
   }
 
@@ -118,7 +118,7 @@
         if (!owner) return;
         if (p.cash < RULES.rent) return goHome(g, p);
         p.cash -= RULES.rent; owner.cash += RULES.rent;
-        return log(g, p.name + ' pays ' + owner.name + ' ' + RULES.rent + ' VND rent.', 'bad');
+        return log(g, p.name + ' pays ' + owner.name + ' ' + money(RULES.rent) + ' rent.', 'bad');
       }
       case 'gain':
         p.res[s.res]++;
@@ -427,7 +427,7 @@
           if (!me.res[a.res]) return 'You have none to sell.';
           me.cash += cost; me.res[a.res]--;
         } else return 'Unknown action.';
-        log(g, me.name + (a.dir === 'buy' ? ' buys ' : ' sells ') + one(a.res) + ' for ' + cost + ' VND.', 'trade');
+        log(g, me.name + (a.dir === 'buy' ? ' buys ' : ' sells ') + one(a.res) + ' for ' + money(cost) + '.', 'trade');
         return null;
       }
       case 'claim': {
@@ -464,7 +464,7 @@
 
   function describe(b) {
     const parts = Object.keys(b.res).map(r => (b.res[r] === 1 ? one(r) : b.res[r] + ' ' + RESOURCES[r]));
-    if (b.cash) parts.unshift(b.cash + ' VND');
+    if (b.cash) parts.unshift(money(b.cash));
     return parts.join(', ') || 'nothing';
   }
 

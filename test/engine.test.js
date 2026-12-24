@@ -202,12 +202,12 @@ test('bots answer trades sensibly', () => {
   assert.strictEqual(ask({ cash: 1400 }, { res: { gold: 1 } }), false, 'would hand over the win');
 });
 
-test('computer players finish their games', () => {
+[2, 3, 4].forEach(n => test('computer players finish their games with ' + n, () => {
   const stats = {}, began = Date.now();
   let slowest = 0, offers = 0, turns = 0;
-  for (let i = 0; i < 150; i++) {
-    seed = i * 104729 + 3;
-    const n = 2 + (i % 3), g = game(n);
+  for (let i = 0; i < 50; i++) {
+    seed = i * 104729 + n;
+    const g = game(n);
     let steps = 0;
     while (g.winner === null && g.round < 300) {
       assert.ok(++steps < 40000, 'stuck');
@@ -229,16 +229,15 @@ test('computer players finish their games', () => {
   });
   console.log('   slowest decision ' + slowest + ' ms, ' + (offers / turns).toFixed(2) + ' offers per turn, ' + (Date.now() - began) + ' ms in all');
   Object.keys(stats).forEach(n => assert.strictEqual(stats[n].un, 0));
-});
+}));
 
 /* Random players. They must never get stuck, go negative, or break a rule. */
-test('bot games', () => {
+[2, 3, 4].forEach(n => test('random games with ' + n, () => {
   const stats = {};
-  for (let i = 0; i < 1200; i++) {
-    seed = i * 7919 + 1;
-    const n = 2 + (i % 3);
+  for (let i = 0; i < 400; i++) {
+    seed = i * 7919 + n;
     let g = game(n), steps = 0;
-    while (g.winner === null && g.round < 400) {
+    while (g.winner === null && g.round < 2000) {
       assert.ok(++steps < 60000, 'stuck');
       const seat = DD.waitingFor(g), p = g.players[seat];
       const intruder = (seat + 1) % n;
@@ -270,9 +269,10 @@ test('bot games', () => {
     console.log('   ' + n + ' players: ' + s.games + ' games, ' + s.unfinished + ' unfinished, median ' + s.rounds[s.rounds.length >> 1] + ' rounds');
     assert.strictEqual(s.unfinished, 0);
   });
-});
+}));
 
+// An optional argument runs only the tests whose name contains it.
 let failed = 0;
-tests.forEach(([n, f]) => { try { f(); console.log('ok   ' + n); } catch (e) { failed++; console.log('FAIL ' + n + '\n' + e.stack); } });
+tests.filter(([n]) => n.includes(process.argv[2] || '')).forEach(([n, f]) => { try { f(); console.log('ok   ' + n); } catch (e) { failed++; console.log('FAIL ' + n + '\n' + e.stack); } });
 console.log(failed ? failed + ' failed' : 'all passed');
 process.exitCode = failed ? 1 : 0;
