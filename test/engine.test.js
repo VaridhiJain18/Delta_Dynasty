@@ -156,6 +156,45 @@ test('salary once per lap, and bank trading only on the shown resources', () => 
   assert.ok(DD.apply(g, 1, { t: 'end' }));
 });
 
+test('two-arrow swap: any resource for one shown, once per turn', () => {
+  const [g, p] = landed('Weaver Alley', { food: 2, gold: 1 });
+  const swap = (give, get) => DD.apply(g, 0, { t: 'swap', give, get });
+  assert.ok(swap('food', 'wood'), 'not shown'); assert.ok(swap('docs', 'gold'), 'owns none'); assert.ok(swap('gold', 'gold'));
+  assert.strictEqual(swap('food', 'gold'), null);
+  assert.ok(p.res.food === 1 && p.res.gold === 2); assert.ok(swap('food', 'gold'), 'only once');
+  DD.apply(g, 0, { t: 'end' }); assert.ok(!g.swapped && !g.trades);
+  const m = landed('Market', { food: 1 })[0]; assert.ok(DD.apply(m, 0, { t: 'swap', give: 'food', get: 'gold' }), 'not at a Market');
+  const b = landed('Weaver Alley', { food: 1 })[0]; b.blockedRound = b.round; assert.ok(DD.apply(b, 0, { t: 'swap', give: 'food', get: 'gold' }), 'road blocked');
+});
+
+test('bank: three trades per turn, and it buys for less than it sells', () => {
+  const [g, p] = landed('Market', {}); p.cash = 9000;
+  const cost = DD.price(g, 'food'), go = dir => DD.apply(g, 0, { t: 'bank', res: 'food', dir });
+  assert.strictEqual(go('buy'), null); assert.strictEqual(go('sell'), null);
+  assert.strictEqual(p.cash, 9000 - D.RULES.bankFee); assert.strictEqual(go('buy'), null);
+  assert.ok(/3 bank trades/.test(go('buy'))); assert.strictEqual(p.cash, 9000 - D.RULES.bankFee - cost);
+});
+
+// Tries every possible order of bank trades and swaps, on every trading space, in every season.
+test('no money loop: the most one turn can earn from nothing', () => {
+  let most = 0;
+  D.SEASONS.forEach((_, idx) => D.SPACES.forEach((s, pos) => {
+    if (!s.trade) return;
+    const [g0, p0] = landed('Market', {}); g0.season.idx = idx; p0.pos = pos; p0.cash = 100000;
+    const seen = new Set(), walk = g => {
+      const p = g.players[0], key = JSON.stringify([p.cash, p.res, g.trades, g.swapped]);
+      if (seen.has(key)) return;
+      seen.add(key); most = Math.max(most, p.cash - 100000);
+      const moves = [];
+      s.trade.forEach(r => { moves.push({ t: 'bank', res: r, dir: 'buy' }, { t: 'bank', res: r, dir: 'sell' }); RES.forEach(x => { if (p.res[x]) moves.push({ t: 'swap', give: x, get: r }); }); });
+      moves.forEach(a => { const c = JSON.parse(JSON.stringify(g)); if (!DD.apply(c, 0, a)) walk(c); });
+    };
+    g0.log = []; walk(g0);
+  }));
+  console.log('   most one turn can earn: ' + D.money(most));
+  assert.ok(most <= 200);
+});
+
 test('player trades', () => {
   const g = game(), [a, b] = g.players;
   const offer = (give, get) => DD.apply(g, 0, { t: 'offer', to: 1, give, get });
@@ -209,7 +248,7 @@ test('bots answer trades sensibly', () => {
     seed = i * 104729 + n;
     const g = game(n);
     let steps = 0;
-    while (g.winner === null && g.round < 300) {
+    while (g.winner === null && g.round < 1000) {
       assert.ok(++steps < 40000, 'stuck');
       const seat = DD.waitingFor(g), before = JSON.stringify(g), t0 = Date.now(), a = Bot.decide(g, seat, rand);
       slowest = Math.max(slowest, Date.now() - t0);
@@ -237,8 +276,8 @@ test('bots answer trades sensibly', () => {
   for (let i = 0; i < 400; i++) {
     seed = i * 7919 + n;
     let g = game(n), steps = 0;
-    while (g.winner === null && g.round < 2000) {
-      assert.ok(++steps < 60000, 'stuck');
+    while (g.winner === null && g.round < 5000) {
+      assert.ok(++steps < 200000, 'stuck');
       const seat = DD.waitingFor(g), p = g.players[seat];
       const intruder = (seat + 1) % n;
       let a;

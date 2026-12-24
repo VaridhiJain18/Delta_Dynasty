@@ -318,8 +318,10 @@
       if (!g.trade) h += '<button class="quiet" data-trade>Trade with a player</button>';
       if (g.stage === 'act') h += btn('End turn', { t: 'end' });
       h += '</div>';
-      if (g.stage === 'act' && DD.bankList(g).length) h += '<p>You can trade with the bank here.</p>';
-      if (g.stage === 'act' && DD.atClaimSpot(cur) && !DD.claimable(g).length) h += '<p>Milestones can be completed here once you have the resources.</p>';
+      const swap = DD.swapList(g), mine = RES.filter(r => cur.res[r]);
+      if (swap.length && mine.length) h += '<div class="swapbox"><label>Swap 1 <select id="swapGive">' + mine.map(r => '<option value="' + r + '">' + RESOURCES[r] + '</option>').join('') + '</select> for</label>' +
+        swap.map(r => '<button class="small" data-swap="' + r + '">' + icon(r) + '1 ' + (r === 'docs' ? 'Doc' : RESOURCES[r]) + '</button>').join('') + '</div>';
+      if (g.stage === 'act' && SPACES[cur.pos].trade && g.blockedRound !== g.round) h += '<p>Bank trades left this turn: ' + DD.tradesLeft(g) + '</p>';      if (g.stage === 'act' && DD.atClaimSpot(cur) && !DD.claimable(g).length) h += '<p>Milestones can be completed here once you have the resources.</p>';
     } else {
       h = '<h2>' + esc(cur.name) + '\u2019s turn</h2>' + (g.trade ? '<p>Waiting for ' + esc(w.name) + ' to answer a trade offer.</p>' : '');
     }
@@ -330,7 +332,7 @@
     const list = me === g.turn ? DD.bankList(g) : [], p = g.players[me];
     $('prices').innerHTML = RES.map(r => {
       const c = DD.price(g, r), on = list.includes(r);
-      const b = (dir, ok) => '<button class="small" ' + (ok ? '' : 'disabled ') + 'data-act="' + esc(JSON.stringify({ t: 'bank', res: r, dir })) + '" aria-label="' + dir + ' 1 ' + RESOURCES[r] + '">' + (dir === 'buy' ? 'Buy' : 'Sell') + '</button>';
+      const b = (dir, ok) => '<button class="small" ' + (ok ? '' : 'disabled ') + 'data-act="' + esc(JSON.stringify({ t: 'bank', res: r, dir })) + '" aria-label="' + dir + ' 1 ' + RESOURCES[r] + '">' + (dir === 'buy' ? 'Buy' : 'Sell ' + DD.sellPrice(g, r) + 'k') + '</button>';
       return '<tr><td>' + icon(r) + ' ' + RESOURCES[r] + '</td><td class="num">' + c + 'k</td><td class="deal">' + (on ? b('buy', p.cash >= c) + b('sell', p.res[r] > 0) : '') + '</td></tr>';
     }).join('');
   }
@@ -339,6 +341,7 @@
     const b = e.target.closest('button');
     if (!b || b.disabled) return;
     if (b.dataset.act) act(JSON.parse(b.dataset.act));
+    else if (b.dataset.swap) act({ t: 'swap', give: $('swapGive').value, get: b.dataset.swap });
     else if (b.dataset.travel) act({ t: 'choose', id: +b.dataset.travel, v: +$('travelSel').value });
     else if (b.dataset.seat) room.send({ t: 'seat', char: b.dataset.seat });
     else if ('lobby' in b.dataset) room.send({ t: 'lobby' });
@@ -384,6 +387,8 @@
   document.querySelectorAll('[data-rules]').forEach(b => { b.onclick = () => $('rules').showModal(); });
   $('rulesClose').onclick = () => $('rules').close();
   $('ruleNumbers').textContent = 'You start with ' + vnd(RULES.startCash) + '. Reaching your Home Zone pays ' + vnd(RULES.salary) + ', and rent is ' + vnd(RULES.rent) + '.';
+  $('bankNote').textContent = 'The bank buys from you at ' + RULES.bankFee + 'k below these prices.';
+  $('bankRule').textContent = 'You can make ' + RULES.bankTrades + ' bank trades per turn, each buying or selling 1 resource. The bank buys from you at ' + RULES.bankFee + 'k below the listed price.';
 
   addEventListener('pagehide', () => { if (room) room.close(); });
   addEventListener('pageshow', e => { if (e.persisted) location.reload(); });

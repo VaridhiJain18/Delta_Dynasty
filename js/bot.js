@@ -67,9 +67,24 @@
   }
 
   /* ---------- milestones and the bank ---------- */
+  // The one-for-one swap that helps most, if any does.
+  function bestSwap(g, p) {
+    let best = null, top = worth(p) + 1;
+    DD.swapList(g).forEach(get => RES.forEach(give => {
+      if (give === get || !p.res[give]) return;
+      const q = Object.assign({}, p, { res: Object.assign({}, p.res) });
+      q.res[give]--; q.res[get]++;
+      const w = worth(q);
+      if (w > top) { top = w; best = { t: 'swap', give, get }; }
+    }));
+    return best;
+  }
+
   function business(g, p) {
     const claims = DD.claimable(g);
     if (claims.length) return { t: 'claim', i: claims[0] };
+    const swap = bestSwap(g, p);
+    if (swap) return swap;
     const bank = DD.bankList(g);
     if (!bank.length) return null;
     const gap = m => RES.reduce((s, r) => s + Math.max(0, (m.cost[r] || 0) - p.res[r]) * average[r], 0);

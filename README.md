@@ -12,15 +12,17 @@ If someone refreshes, they keep their seat. If they close the tab, they can open
 
 ## Status
 
-This is version 1: the printed game as designed, including its known balance problems, such as making endless money by trading with the bank. Those get fixed next.
+This is version 1: the printed game as designed, with bots added and the bank rules reworked so nobody can make endless money.
 
-Bank prices are the four original season tables, in [js/data.js](js/data.js) under `SEASONS`.
+Bank prices are based on the four original season tables, with smaller swings. They are in [js/data.js](js/data.js) under `SEASONS`.
 
 ## Where the rules needed a decision
 
 | Rule | How it works now |
 |---|---|
-| Two-arrow spaces | Buy or sell the two resources shown, at the seasonal price. Markets trade all seven. |
+| Two-arrow spaces | Once per turn, swap any 1 resource for 1 of the two shown. The bank also buys and sells those two there. |
+| Markets | The bank buys and sells all seven resources |
+| Bank limits | 3 trades per turn, 1 resource each. The bank buys from you at 100k below the listed price. |
 | Bank trades and milestones | Only after rolling. Player trades work any time in your turn. |
 | Money | In thousands of VND, like the price tables: 1,500k to start, 200k rent |
 | Salary | 200k VND for passing or landing on your Home Zone |
@@ -30,7 +32,7 @@ Bank prices are the four original season tables, in [js/data.js](js/data.js) und
 | Insurance | Covers Flooded Farms, Polluted Waters, Floating House Drowns and Flash Flood |
 | Seed Bank | Holds 1 resource. You get 2 back when you next land there. |
 | Free Ride and Religious Blessing (space) | You travel clockwise and resolve the space you reach. You collect salary if you pass or reach your Home Zone. |
-| Road Blocked | Stops all bank trading until the current round ends |
+| Road Blocked | Stops all bank trading and swaps until the current round ends |
 | Bribe, Scholarship, Black Market, Farming Technique | Optional |
 | Flash Flood | Players with no Food lose nothing |
 | Gambling Night ties | Roll again |
@@ -41,7 +43,7 @@ Bank prices are the four original season tables, in [js/data.js](js/data.js) und
 
 ## Code
 
-Plain HTML, CSS and JavaScript with no build step.
+Plain HTML, CSS and JavaScript with no build step. When you change a script or the styles, raise the `?v=` number in `index.html` so browsers don't mix old and new files.
 
 | File | Contents |
 |---|---|

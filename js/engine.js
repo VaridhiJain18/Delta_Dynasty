@@ -74,7 +74,7 @@
   }
 
   function nextTurn(g) {
-    g.trade = null; g.offers = 0; g.card = null; g.dice = null; g.move = null;
+    g.trade = null; g.offers = 0; g.trades = 0; g.swapped = false; g.card = null; g.dice = null; g.move = null;
     for (;;) {
       g.turn = (g.turn + 1) % g.players.length;
       if (g.turn === g.starter) {
@@ -339,10 +339,18 @@
 
   /* ---------- what the current player may do ---------- */
   const price = (g, r) => SEASONS[g.season.idx].prices[r];
+  const sellPrice = (g, r) => price(g, r) - RULES.bankFee;
+  const tradesLeft = g => Math.max(0, RULES.bankTrades - (g.trades || 0));
   const free = g => g.winner === null && !g.pending;
   function bankList(g) {
-    if (!free(g) || g.stage !== 'act' || g.blockedRound === g.round) return [];
+    if (!free(g) || g.stage !== 'act' || g.blockedRound === g.round || !tradesLeft(g)) return [];
     return SPACES[cur(g).pos].trade || [];
+  }
+  // On a two-arrow space: once per turn, any 1 resource for 1 of the two shown.
+  function swapList(g) {
+    const s = SPACES[cur(g).pos];
+    if (!free(g) || g.stage !== 'act' || g.blockedRound === g.round || g.swapped || !s.trade || s.type === 'market') return [];
+    return s.trade;
   }
   const canAfford = (p, cost) => Object.keys(cost).every(r => p.res[r] >= cost[r]);
   function atClaimSpot(p) { return !!SPACES[p.pos].claim || p.pos === CHARACTERS[p.char].home; }
@@ -418,8 +426,9 @@
       case 'bank': {
         if (g.stage !== 'act') return 'Roll first.';
         if (g.blockedRound === g.round) return 'Road Blocked: no bank trading this round.';
+        if (!tradesLeft(g)) return 'You have used your ' + RULES.bankTrades + ' bank trades this turn.';
         if (!bankList(g).includes(a.res)) return 'The bank does not trade that here.';
-        const cost = price(g, a.res);
+        const cost = a.dir === 'sell' ? sellPrice(g, a.res) : price(g, a.res);
         if (a.dir === 'buy') {
           if (me.cash < cost) return 'Not enough cash.';
           me.cash -= cost; me.res[a.res]++;
@@ -427,7 +436,15 @@
           if (!me.res[a.res]) return 'You have none to sell.';
           me.cash += cost; me.res[a.res]--;
         } else return 'Unknown action.';
+        g.trades = (g.trades || 0) + 1;
         log(g, me.name + (a.dir === 'buy' ? ' buys ' : ' sells ') + one(a.res) + ' for ' + money(cost) + '.', 'trade');
+        return null;
+      }
+      case 'swap': {
+        if (!swapList(g).includes(a.get)) return 'You cannot swap for that now.';
+        if (!RES.includes(a.give) || a.give === a.get || !me.res[a.give]) return 'You cannot swap that.';
+        me.res[a.give]--; me.res[a.get]++; g.swapped = true;
+        log(g, me.name + ' swaps ' + one(a.give) + ' for ' + one(a.get) + '.', 'trade');
         return null;
       }
       case 'claim': {
@@ -473,6 +490,6 @@
   // What clients may see: everything except the order of the deck.
   const publicView = g => Object.assign({}, g, { deck: g.deck.length, discard: g.discard.length });
 
-  root.DD = { createGame, apply, bankList, claimable, atClaimSpot, price, waitingFor, describe, publicView, setRng, land, cardEffects, log };
+  root.DD = { createGame, apply, bankList, swapList, tradesLeft, sellPrice, claimable, atClaimSpot, price, waitingFor, describe, publicView, setRng, land, cardEffects, log };
   if (typeof module !== 'undefined') module.exports = root.DD;
 })(typeof window !== 'undefined' ? window : globalThis);

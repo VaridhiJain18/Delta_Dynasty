@@ -9,7 +9,9 @@
     salary: 200,          // passing or landing on your own Home Zone
     rent: 200,            // paid when landing on another player's Home Zone
     roundsPerSeason: 2,
-    seedBankMultiplier: 2
+    seedBankMultiplier: 2,
+    bankTrades: 3,        // units you may buy or sell per turn
+    bankFee: 100          // the bank buys from you at this much below the listed price
   };
 
   const RESOURCES = {
@@ -17,17 +19,17 @@
     docs: 'Docs', cloth: 'Cloth', wood: 'Wood'
   };
 
-  /* Bank prices in thousands of VND, from the original price tables.
-     The bank buys and sells at the same price. */
+  /* Bank prices in thousands of VND, reworked from the original price tables: the same resources are dear
+     or cheap in the same seasons, but the swings are smaller. The bank buys at bankFee less. */
   const SEASONS = [
     { id: 'festive', name: 'Festive Season', char: 'weaver',
-      prices: { gold: 700, docs: 600, food: 400, cloth: 800, oxygen: 500, wood: 400, faith: 600 } },
+      prices: { gold: 600, docs: 500, food: 200, cloth: 500, oxygen: 300, wood: 300, faith: 400 } },
     { id: 'harvest', name: 'Harvest Season', char: 'shrimp',
-      prices: { gold: 600, docs: 500, food: 500, cloth: 500, oxygen: 800, wood: 600, faith: 500 } },
+      prices: { gold: 500, docs: 300, food: 300, cloth: 300, oxygen: 500, wood: 500, faith: 300 } },
     { id: 'pilgrim', name: 'Pilgrim Season', char: 'teacher',
-      prices: { gold: 600, docs: 600, food: 500, cloth: 600, oxygen: 500, wood: 400, faith: 800 } },
+      prices: { gold: 500, docs: 500, food: 300, cloth: 400, oxygen: 300, wood: 300, faith: 500 } },
     { id: 'fishing', name: 'Fishing Season', char: 'fish',
-      prices: { gold: 500, docs: 400, food: 600, cloth: 500, oxygen: 400, wood: 800, faith: 500 } }
+      prices: { gold: 400, docs: 300, food: 400, cloth: 300, oxygen: 300, wood: 500, faith: 300 } }
   ];
 
   // Listed in turn order.
@@ -73,38 +75,38 @@
   const SPACES = [
     { name: 'Action', zone: 'city', type: 'action', claim: true, text: 'Draw an Action Card.' },
     { name: 'Insurance Agent', zone: 'city', type: 'insurance', text: 'Pay 1 Gold to ignore your next disaster event.', icons: ['gold'] },
-    { name: 'Weaver Alley', zone: 'city', type: 'zone', claim: true, trade: ['gold', 'cloth'], text: 'Trade Gold and Cloth with the bank.' },
+    { name: 'Weaver Alley', zone: 'city', type: 'zone', claim: true, trade: ['gold', 'cloth'], text: 'Swap any 1 resource for 1 Gold or 1 Cloth, once per turn. The bank also trades both.' },
     { name: 'Pick-pocket', zone: 'city', type: 'lose', res: 'gold', text: 'Oops! Lose 1 Gold.', icons: ['gold'] },
     { name: 'Smuggling Checkpoint', zone: 'black', type: 'lose', res: 'docs', alt: 'gold', text: 'Pay 1 Doc. If not, pay a fine of 1 Gold.', icons: ['docs', 'gold'] },
     { name: 'Seed Bank', zone: 'farm', type: 'seedbank', text: 'Store any 1 resource. Retrieve double when you next land here.' },
-    { name: 'Farm Zone Home', zone: 'farm', type: 'home', char: 'shrimp', trade: ['food', 'oxygen'], text: 'Shrimp Farmer\u2019s home. Trade Food and Oxygen with the bank.' },
+    { name: 'Farm Zone Home', zone: 'farm', type: 'home', char: 'shrimp', trade: ['food', 'oxygen'], text: 'Shrimp Farmer\u2019s home. Swap any 1 resource for 1 Food or 1 Oxygen, once per turn. The bank also trades both.' },
     { name: 'Market', zone: 'farm', type: 'market', trade: ALL, text: 'Trade any resource with the bank.' },
 
     { name: 'Action', zone: 'farm', type: 'action', claim: true, text: 'Draw an Action Card.' },
     { name: 'Flooded Farms', zone: 'farm', type: 'lose', res: 'food', alt: 'oxygen', disaster: true, text: 'Lose 1 Food. If none, pay a fine of 1 Oxygen.', icons: ['food', 'oxygen'] },
-    { name: 'Farm Zone', zone: 'farm', type: 'zone', claim: true, trade: ['food', 'oxygen'], text: 'Trade Food and Oxygen with the bank.' },
+    { name: 'Farm Zone', zone: 'farm', type: 'zone', claim: true, trade: ['food', 'oxygen'], text: 'Swap any 1 resource for 1 Food or 1 Oxygen, once per turn. The bank also trades both.' },
     { name: 'Drunken Farmer', zone: 'farm', type: 'skip', text: 'Skip your next turn helping him home.' },
     { name: 'Bridge Toll', zone: 'black', type: 'lose', res: 'wood', alt: 'food', text: 'Pay 1 Wood. If none, pay a fine of 1 Food.', icons: ['wood', 'food'] },
     { name: 'Polluted Waters', zone: 'river', type: 'lose', res: 'docs', alt: 'oxygen', disaster: true, text: 'Lose 1 Doc. If none, pay 1 Oxygen.', icons: ['docs', 'oxygen'] },
-    { name: 'Fishing Zone Home', zone: 'river', type: 'home', char: 'fish', trade: ['gold', 'wood'], text: 'Fish Farmer\u2019s home. Trade Gold and Wood with the bank.' },
+    { name: 'Fishing Zone Home', zone: 'river', type: 'home', char: 'fish', trade: ['gold', 'wood'], text: 'Fish Farmer\u2019s home. Swap any 1 resource for 1 Gold or 1 Wood, once per turn. The bank also trades both.' },
     { name: 'Boat Workshop', zone: 'river', type: 'lose', res: 'wood', alt: 'gold', reward: { cloth: 1, food: 1 }, text: 'Pay 1 Wood, get 1 Cloth and 1 Food. If none, pay 1 Gold.', icons: ['wood', 'cloth', 'food'] },
 
     { name: 'Action', zone: 'river', type: 'action', claim: true, text: 'Draw an Action Card.' },
     { name: 'Floating House Drowns', zone: 'river', type: 'lose', res: 'wood', alt: 'gold', disaster: true, text: 'Lose 1 Wood. If none, pay a fine of 1 Gold.', icons: ['wood', 'gold'] },
-    { name: 'Fishing Zone', zone: 'river', type: 'zone', claim: true, trade: ['gold', 'wood'], text: 'Trade Gold and Wood with the bank.' },
+    { name: 'Fishing Zone', zone: 'river', type: 'zone', claim: true, trade: ['gold', 'wood'], text: 'Swap any 1 resource for 1 Gold or 1 Wood, once per turn. The bank also trades both.' },
     { name: 'Tourist Season', zone: 'river', type: 'gain', res: 'cloth', text: 'Gain 1 Cloth.', icons: ['cloth'] },
     { name: 'Temple Fortune', zone: 'black', type: 'temple', text: 'Roll the dice. 1\u20133 Bad Omen: lose 1 Faith. 4\u20136 Blessing: gain 1 Faith.', icons: ['faith'] },
     { name: 'Festive Grounds', zone: 'pagoda', type: 'festive', text: 'Spend 1 Faith to get 2 of any one resource.', icons: ['faith'] },
-    { name: 'Pagoda Home', zone: 'pagoda', type: 'home', char: 'teacher', trade: ['docs', 'faith'], text: 'Cham Teacher\u2019s home. Trade Docs and Faith with the bank.' },
+    { name: 'Pagoda Home', zone: 'pagoda', type: 'home', char: 'teacher', trade: ['docs', 'faith'], text: 'Cham Teacher\u2019s home. Swap any 1 resource for 1 Doc or 1 Faith, once per turn. The bank also trades both.' },
     { name: 'Market', zone: 'pagoda', type: 'market', trade: ALL, text: 'Trade any resource with the bank.' },
 
     { name: 'Action', zone: 'pagoda', type: 'action', claim: true, text: 'Draw an Action Card.' },
     { name: 'Charity Kitchen', zone: 'pagoda', type: 'lose', res: 'food', alt: 'cloth', text: 'Donate 1 Food. If none, give 1 Cloth.', icons: ['food', 'cloth'] },
-    { name: 'Pagoda', zone: 'pagoda', type: 'zone', claim: true, trade: ['docs', 'faith'], text: 'Trade Docs and Faith with the bank.' },
+    { name: 'Pagoda', zone: 'pagoda', type: 'zone', claim: true, trade: ['docs', 'faith'], text: 'Swap any 1 resource for 1 Doc or 1 Faith, once per turn. The bank also trades both.' },
     { name: 'Religious Blessing', zone: 'pagoda', type: 'travel', text: 'Travel to any spot on the board!' },
     { name: 'Government Subsidy', zone: 'black', type: 'gain', res: 'gold', text: 'Get 1 Gold.', icons: ['gold'] },
     { name: 'Office Closed', zone: 'city', type: 'lose', res: 'docs', alt: 'skip', text: 'Lose 1 Doc. If none, skip your next turn.', icons: ['docs'] },
-    { name: 'Weaver Alley Home', zone: 'city', type: 'home', char: 'weaver', trade: ['gold', 'cloth'], text: 'Brocade Weaver\u2019s home. Trade Gold and Cloth with the bank.' },
+    { name: 'Weaver Alley Home', zone: 'city', type: 'home', char: 'weaver', trade: ['gold', 'cloth'], text: 'Brocade Weaver\u2019s home. Swap any 1 resource for 1 Gold or 1 Cloth, once per turn. The bank also trades both.' },
     { name: 'School Visit', zone: 'city', type: 'gain', res: 'docs', text: 'Gain 1 Doc.', icons: ['docs'] }
   ];
 

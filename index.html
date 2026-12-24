@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@400;600;700&display=swap">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -73,6 +73,7 @@
     <section>
       <h2>Bank prices</h2>
       <table><tbody id="prices"></tbody></table>
+      <p id="bankNote" class="note"></p>
     </section>
     <section><h2>What happened</h2><div id="log"></div></section>
     <section id="chatBox"><h2>Chat</h2><div id="chat"></div><form id="chatForm"><input id="chatText" maxlength="200" aria-label="Message" autocomplete="off"><button class="small">Send</button></form></section>
@@ -98,7 +99,8 @@
   <p id="ruleNumbers"></p>
   <p>Landing on your own Home Zone also gives 1 of your bonus resource. Landing on another player&rsquo;s Home Zone costs you rent.</p>
   <h3>The bank</h3>
-  <p>Spaces with two arrows trade the two resources shown. Markets trade everything. Prices change every 2 rounds, when the season dice is rolled.</p>
+  <p id="bankRule"></p>
+  <p>Spaces with two arrows let you swap any 1 resource for 1 of the two shown, once per turn. The bank also buys and sells those two there. Markets buy and sell everything. Prices change every 2 rounds, when the season dice is rolled.</p>
   <h3>Milestones</h3>
   <p>Once you have the resources, complete a milestone on your Home Zone, on Weaver Alley, Farm Zone, Fishing Zone or Pagoda, or on any Action space.</p>
   <h3>If you can&rsquo;t pay</h3>
@@ -113,11 +115,11 @@
 <div id="toast" role="alert" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.18.1/dist/mqtt.min.js" integrity="sha384-gf4djWDygxMaQPbjYqXMQ5debULwSwvKASjpxbwePfeJXOWp/h4naSWT4LEX5FwM" crossorigin="anonymous"></script>
-<script src="js/data.js"></script>
-<script src="js/engine.js"></script>
-<script src="js/bot.js"></script>
-<script src="js/net.js"></script>
-<script src="js/room.js"></script>
-<script src="js/ui.js"></script>
+<script src="js/data.js?v=3"></script>
+<script src="js/engine.js?v=3"></script>
+<script src="js/bot.js?v=3"></script>
+<script src="js/net.js?v=3"></script>
+<script src="js/room.js?v=3"></script>
+<script src="js/ui.js?v=3"></script>
 </body>
 </html>
