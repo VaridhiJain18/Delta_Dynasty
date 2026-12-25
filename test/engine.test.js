@@ -93,10 +93,10 @@ test('gain, skip, temple, festive grounds, seed bank, travel', () => {
 
 test('travel is clockwise and pays salary for passing or reaching home', () => {
   const go = (from, to) => { const [g, p] = landed(from, {}); choose(g, to); return p; };
-  assert.strictEqual(go('Religious Blessing', at('Government Subsidy')).cash, 1500, 'stops before home');
+  assert.strictEqual(go('Religious Blessing', at('Office Closed')).cash, 1500, 'stops before home');
   assert.strictEqual(go('Religious Blessing', at('School Visit')).cash, 1700, 'passes home');
   const p = go('Religious Blessing', HOME); assert.ok(p.cash === 1700 && p.res.cloth === 1, 'lands on home');
-  assert.strictEqual(go('Religious Blessing', at('Pagoda')).cash, 1700, 'nearly a full lap');
+  assert.strictEqual(go('Religious Blessing', at('Market')).cash, 1700, 'nearly a full lap');
   let [g, q] = carded('freeride', {}); choose(g, at('Government Subsidy')); assert.strictEqual(q.cash, 1500);
   [g, q] = carded('freeride', {}, (_, x) => { x.pos = 24; }); choose(g, at('School Visit')); assert.strictEqual(q.cash, 1700);
 });
@@ -162,9 +162,28 @@ test('two-arrow swap: any resource for one shown, once per turn', () => {
   assert.ok(swap('food', 'wood'), 'not shown'); assert.ok(swap('docs', 'gold'), 'owns none'); assert.ok(swap('gold', 'gold'));
   assert.strictEqual(swap('food', 'gold'), null);
   assert.ok(p.res.food === 1 && p.res.gold === 2); assert.ok(swap('food', 'gold'), 'only once');
-  DD.apply(g, 0, { t: 'end' }); assert.ok(!g.swapped && !g.trades);
+  DD.apply(g, 0, { t: 'end' }); assert.ok(!g.swapped && !g.trades && !g.sold);
   const m = landed('Market', { food: 1 })[0]; assert.ok(DD.apply(m, 0, { t: 'swap', give: 'food', get: 'gold' }), 'not at a Market');
   const b = landed('Weaver Alley', { food: 1 })[0]; b.blockedRound = b.round; assert.ok(DD.apply(b, 0, { t: 'swap', give: 'food', get: 'gold' }), 'road blocked');
+});
+
+test('a turn allows a swap or bank sales, not both', () => {
+  const bank = (g, dir) => DD.apply(g, 0, { t: 'bank', res: 'gold', dir }), swap = g => DD.apply(g, 0, { t: 'swap', give: 'food', get: 'gold' });
+  let [g] = landed('Weaver Alley', { food: 2, gold: 2 });
+  assert.strictEqual(swap(g), null); assert.ok(/swapped/.test(bank(g, 'sell'))); assert.strictEqual(bank(g, 'buy'), null);
+  [g] = landed('Weaver Alley', { food: 2, gold: 2 });
+  assert.strictEqual(bank(g, 'sell'), null); assert.ok(swap(g)); assert.strictEqual(DD.swapList(g).length, 0); assert.strictEqual(bank(g, 'sell'), null);
+  DD.apply(g, 0, { t: 'end' }); assert.ok(!g.sold);
+});
+
+test('prices are volatile, and no character has the better resource', () => {
+  RES.forEach(r => { const x = D.SEASONS.map(s => s.prices[r]); assert.ok(Math.max(...x) >= 2 * Math.min(...x) && Math.min(...x) > D.RULES.bankFee, r); });
+  const own = CH.map(c => D.CHARACTERS[c].bonus);
+  own.forEach((r, i) => {
+    assert.deepStrictEqual(D.SEASONS.map(s => s.prices[r]).sort(), D.SEASONS.map(s => s.prices[own[0]]).sort());
+    assert.strictEqual(D.SEASONS.find(s => s.char === CH[i]).prices[r], Math.max(...D.SEASONS.map(s => s.prices[r])));
+  });
+  CH.forEach(c => assert.strictEqual(Object.values(D.CHARACTERS[c].start).reduce((a, b) => a + b), 5));
 });
 
 test('bank: three trades per turn, and it buys for less than it sells', () => {
@@ -176,23 +195,23 @@ test('bank: three trades per turn, and it buys for less than it sells', () => {
 });
 
 // Tries every possible order of bank trades and swaps, on every trading space, in every season.
-test('no money loop: the most one turn can earn from nothing', () => {
+// Ending with more cash and at least the same resources would be money from nowhere.
+test('no money loop: no turn ends with more cash and nothing given up', () => {
   let most = 0;
-  D.SEASONS.forEach((_, idx) => D.SPACES.forEach((s, pos) => {
+  [0, 1, 3].forEach(have => D.SEASONS.forEach((_, idx) => D.SPACES.forEach((s, pos) => {
     if (!s.trade) return;
-    const [g0, p0] = landed('Market', {}); g0.season.idx = idx; p0.pos = pos; p0.cash = 100000;
+    const [g0, p0] = landed('Market', {}); g0.season.idx = idx; p0.pos = pos; p0.cash = 100000; RES.forEach(r => { p0.res[r] = have; });
     const seen = new Set(), walk = g => {
-      const p = g.players[0], key = JSON.stringify([p.cash, p.res, g.trades, g.swapped]);
+      const p = g.players[0], key = JSON.stringify([p.cash, p.res, g.trades, g.swapped, g.sold]);
       if (seen.has(key)) return;
-      seen.add(key); most = Math.max(most, p.cash - 100000);
+      seen.add(key); if (RES.every(r => p.res[r] >= have)) most = Math.max(most, p.cash - 100000);
       const moves = [];
       s.trade.forEach(r => { moves.push({ t: 'bank', res: r, dir: 'buy' }, { t: 'bank', res: r, dir: 'sell' }); RES.forEach(x => { if (p.res[x]) moves.push({ t: 'swap', give: x, get: r }); }); });
       moves.forEach(a => { const c = JSON.parse(JSON.stringify(g)); if (!DD.apply(c, 0, a)) walk(c); });
     };
     g0.log = []; walk(g0);
-  }));
-  console.log('   most one turn can earn: ' + D.money(most));
-  assert.ok(most <= 200);
+  })));
+  assert.strictEqual(most, 0);
 });
 
 test('player trades', () => {
@@ -242,7 +261,7 @@ test('bots answer trades sensibly', () => {
 });
 
 [2, 3, 4].forEach(n => test('computer players finish their games with ' + n, () => {
-  const stats = {}, began = Date.now();
+  const stats = {}, wins = {}, began = Date.now();
   let slowest = 0, offers = 0, turns = 0;
   for (let i = 0; i < 50; i++) {
     seed = i * 104729 + n;
@@ -260,15 +279,28 @@ test('bots answer trades sensibly', () => {
       g.players.forEach(q => assert.ok(q.cash >= 0 && RES.every(r => q.res[r] >= 0), 'negative'));
     }
     const s = stats[n] = stats[n] || { un: 0, rounds: [] };
-    if (g.winner === null) s.un++; else s.rounds.push(g.round);
+    if (g.winner === null) s.un++; else { s.rounds.push(g.round); const c = g.players[g.winner].char; wins[c] = (wins[c] || 0) + 1; }
   }
   Object.keys(stats).forEach(n => {
     const s = stats[n]; s.rounds.sort((a, b) => a - b);
     console.log('   ' + n + ' bots: ' + s.un + ' unfinished, median ' + s.rounds[s.rounds.length >> 1] + ', longest ' + s.rounds[s.rounds.length - 1] + ' rounds');
   });
+  console.log('   wins ' + JSON.stringify(wins));
   console.log('   slowest decision ' + slowest + ' ms, ' + (offers / turns).toFixed(2) + ' offers per turn, ' + (Date.now() - began) + ' ms in all');
   Object.keys(stats).forEach(n => assert.strictEqual(stats[n].un, 0));
 }));
+
+test('each character wins about a quarter of four-player bot games', () => {
+  const wins = {}, games = 400;
+  for (let i = 0; i < games; i++) {
+    seed = i * 15485863 + 11; reset();
+    const g = DD.createGame(CH.map(c => ({ name: c, char: c })), CH[i % 4]);
+    while (g.winner === null) { const s = DD.waitingFor(g); DD.apply(g, s, Bot.decide(g, s, rand)); }
+    const c = g.players[g.winner].char; wins[c] = (wins[c] || 0) + 1;
+  }
+  console.log('   wins in ' + games + ' games ' + JSON.stringify(wins));
+  CH.forEach(c => assert.ok(wins[c] > games * 0.17 && wins[c] < games * 0.33, c));
+});
 
 /* Random players. They must never get stuck, go negative, or break a rule. */
 [2, 3, 4].forEach(n => test('random games with ' + n, () => {

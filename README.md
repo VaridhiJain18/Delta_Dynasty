@@ -12,9 +12,24 @@ If someone refreshes, they keep their seat. If they close the tab, they can open
 
 ## Status
 
-This is version 1: the printed game as designed, with bots added and the bank rules reworked so nobody can make endless money.
+The printed game, with bots added, bank rules reworked so nobody can make endless money, and a few spaces moved so all four characters have about the same chance.
 
-Bank prices are based on the four original season tables, with smaller swings. They are in [js/data.js](js/data.js) under `SEASONS`.
+Bank prices swing hard between seasons, from 200k to 800k. Cloth, oxygen, faith and wood each peak in their own character's season and take the same four prices, so none is worth more over time. Prices are in [js/data.js](js/data.js) under `SEASONS`.
+
+### Changes from the printed board
+
+| Position | Printed | Now |
+|---|---|---|
+| City to Farm crossing | Smuggling Checkpoint | Government Subsidy |
+| Farm to Riverside crossing | Bridge Toll | Smuggling Checkpoint |
+| Riverside to Pagoda crossing | Temple Fortune | Bridge Toll |
+| Pagoda to City crossing | Government Subsidy | Temple Fortune |
+| Farm, before Farm Zone | Flooded Farms | Religious Blessing |
+| Pagoda, after Pagoda | Religious Blessing | Flooded Farms |
+
+The Fish Farmer starts with 2 Gold, 2 Food and 1 Wood instead of 3 Food, 1 Doc and 1 Wood.
+
+Win rates in 1,200 four-player bot games: Weaver 26%, Shrimp Farmer 25%, Fish Farmer 22%, Cham Teacher 28%. The order of the spaces matters most: a good space helps whoever's home is just behind it. Check the win rates again after moving any.
 
 ## Where the rules needed a decision
 
@@ -22,7 +37,7 @@ Bank prices are based on the four original season tables, with smaller swings. T
 |---|---|
 | Two-arrow spaces | Once per turn, swap any 1 resource for 1 of the two shown. The bank also buys and sells those two there. |
 | Markets | The bank buys and sells all seven resources |
-| Bank limits | 3 trades per turn, 1 resource each. The bank buys from you at 100k below the listed price. |
+| Bank limits | 3 trades per turn, 1 resource each. The bank buys from you at 100k below the listed price. In one turn you can swap or sell to the bank, not both. |
 | Bank trades and milestones | Only after rolling. Player trades work any time in your turn. |
 | Money | In thousands of VND, like the price tables: 1,500k to start, 200k rent |
 | Salary | 200k VND for passing or landing on your Home Zone |
@@ -53,6 +68,6 @@ Plain HTML, CSS and JavaScript with no build step. When you change a script or t
 | `js/room.js` | Lobby, host and guests |
 | `js/net.js` | Messages between browsers |
 | `js/ui.js`, `styles.css` | Screens and board |
-| `test/engine.test.js` | Tests every space and card, then plays 150 games between bots and 1,200 random games. Run `node test/engine.test.js`. |
+| `test/engine.test.js` | Tests every space and card, then plays 550 games between bots, checking that each character wins about a quarter with four players, and 1,200 random games. Run `node test/engine.test.js`. |
 
 GitHub Pages can't run a server, so browsers exchange messages through two free public MQTT relays (EMQX and HiveMQ), encrypted with a key made from the room code. The relays come with no uptime guarantee. Anyone with the room code can join, so share it only with your players.

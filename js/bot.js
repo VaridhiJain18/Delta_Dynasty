@@ -10,7 +10,9 @@
   // How bots value things. Everything scales with the average bank price.
   const NEEDED = 1.4, SPARE = 0.8;  // times the average price: a resource they still need, or don't
   const BARGAIN = 0.85;             // times the average price: cheap enough to buy and resell later
-  const FAIR = 1.1, PEAK = 1.3;     // worth paying for something needed; worth selling even that
+  const FAIR = 1.1;                 // worth paying for something needed
+  // What the bank must pay, times the average price, before they sell: a spare, a spare when short of cash, something needed.
+  const GOOD = 0.9, THRIFTY = 0.7, PEAK = 1.5;
   const OFFER_CHANCE = 0.35;        // per turn, when another player has something they need
 
   const average = {};
@@ -75,7 +77,7 @@
       const q = Object.assign({}, p, { res: Object.assign({}, p.res) });
       q.res[give]--; q.res[get]++;
       const w = worth(q);
-      if (w > top) { top = w; best = { t: 'swap', give, get }; }
+      if (w > top) { top = w; best = { give, get, gain: w - worth(p) }; }
     }));
     return best;
   }
@@ -83,25 +85,32 @@
   function business(g, p) {
     const claims = DD.claimable(g);
     if (claims.length) return { t: 'claim', i: claims[0] };
-    const swap = bestSwap(g, p);
-    if (swap) return swap;
     const bank = DD.bankList(g);
-    if (!bank.length) return null;
     const gap = m => RES.reduce((s, r) => s + Math.max(0, (m.cost[r] || 0) - p.res[r]) * average[r], 0);
-    // Fill the milestone closest to done first, then anything else still needed.
     const goals = undone(p).sort((a, b) => gap(a) - gap(b));
+    const nearly = goals.length && gap(goals[0]) <= 2 * typical;
+    // What the bank pays, after its fee: spares go when that is good, or fair if short of cash. Needed ones only at a peak.
+    const short = p.cash < RES.reduce((s, r) => s + Math.max(0, need(p, r) - p.res[r]) * average[r], 0);
+    const pays = r => DD.sellPrice(g, r) / average[r];
+    const sell = g.swapped ? null : bank.filter(r => p.res[r] > 0 && (p.res[r] > need(p, r) ? pays(r) > (short ? THRIFTY : GOOD) : pays(r) >= PEAK && !nearly))
+      .sort((a, b) => pays(b) - pays(a))[0];
+    // A turn allows a swap or sales, not both, so take whichever gains more.
+    const swap = bestSwap(g, p);
+    if (swap) {
+      const gain = sell ? DD.sellPrice(g, sell) - average[sell] * (p.res[sell] > need(p, sell) ? SPARE : NEEDED) : 0;
+      if (swap.gain >= gain * Math.min(p.res[sell] || 0, DD.tradesLeft(g))) return { t: 'swap', give: swap.give, get: swap.get };
+      return { t: 'bank', res: sell, dir: 'sell' };
+    }
+    if (!bank.length) return null;
+    // Fill the milestone closest to done first, then anything else still needed.
     const wanted = r => p.res[r] < need(p, r);
     const first = goals.length ? bank.filter(r => p.res[r] < (goals[0].cost[r] || 0)) : [];
     const rate = r => DD.price(g, r) / average[r];
     // Wait out expensive seasons, unless this purchase leaves the milestone nearly paid for.
-    const close = goals.length && gap(goals[0]) <= 2 * typical;
-    const buy = first.concat(bank.filter(wanted)).find(r => p.cash >= DD.price(g, r) && (rate(r) <= FAIR || (close && first.includes(r))));
+    const buy = first.concat(bank.filter(wanted)).find(r => p.cash >= DD.price(g, r) && (rate(r) <= FAIR || (nearly && first.includes(r))));
     if (buy) return { t: 'bank', res: buy, dir: 'buy' };
-    // Sell spares above their average price, or near it when short of cash, and anything at its peak. Then put what is left into
-    // bargains for a later season. The two price ranges never overlap, so this always ends.
-    const short = p.cash < RES.reduce((s, r) => s + Math.max(0, need(p, r) - p.res[r]) * average[r], 0);
-    const sell = bank.find(r => p.res[r] > 0 && (p.res[r] > need(p, r) ? rate(r) > (short ? BARGAIN : 1) : rate(r) >= PEAK && !close));
     if (sell) return { t: 'bank', res: sell, dir: 'sell' };
+    // Put what is left into bargains for a later season. They never sell this low, so this always ends.
     const bargain = bank.filter(r => rate(r) <= BARGAIN && p.cash >= DD.price(g, r)).sort((a, b) => rate(a) - rate(b))[0];
     return bargain ? { t: 'bank', res: bargain, dir: 'buy' } : null;
   }

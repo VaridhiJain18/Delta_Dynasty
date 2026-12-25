@@ -74,7 +74,7 @@
   }
 
   function nextTurn(g) {
-    g.trade = null; g.offers = 0; g.trades = 0; g.swapped = false; g.card = null; g.dice = null; g.move = null;
+    g.trade = null; g.offers = 0; g.trades = 0; g.swapped = false; g.sold = false; g.card = null; g.dice = null; g.move = null;
     for (;;) {
       g.turn = (g.turn + 1) % g.players.length;
       if (g.turn === g.starter) {
@@ -346,10 +346,11 @@
     if (!free(g) || g.stage !== 'act' || g.blockedRound === g.round || !tradesLeft(g)) return [];
     return SPACES[cur(g).pos].trade || [];
   }
-  // On a two-arrow space: once per turn, any 1 resource for 1 of the two shown.
+  // On a two-arrow space: once per turn, any 1 resource for 1 of the two shown. Swapping and selling to the
+  // bank in the same turn is not allowed, or buying cheap and swapping into something dear would print money.
   function swapList(g) {
     const s = SPACES[cur(g).pos];
-    if (!free(g) || g.stage !== 'act' || g.blockedRound === g.round || g.swapped || !s.trade || s.type === 'market') return [];
+    if (!free(g) || g.stage !== 'act' || g.blockedRound === g.round || g.swapped || g.sold || !s.trade || s.type === 'market') return [];
     return s.trade;
   }
   const canAfford = (p, cost) => Object.keys(cost).every(r => p.res[r] >= cost[r]);
@@ -433,8 +434,9 @@
           if (me.cash < cost) return 'Not enough cash.';
           me.cash -= cost; me.res[a.res]++;
         } else if (a.dir === 'sell') {
+          if (g.swapped) return 'You swapped this turn, so you cannot sell to the bank.';
           if (!me.res[a.res]) return 'You have none to sell.';
-          me.cash += cost; me.res[a.res]--;
+          me.cash += cost; me.res[a.res]--; g.sold = true;
         } else return 'Unknown action.';
         g.trades = (g.trades || 0) + 1;
         log(g, me.name + (a.dir === 'buy' ? ' buys ' : ' sells ') + one(a.res) + ' for ' + money(cost) + '.', 'trade');
