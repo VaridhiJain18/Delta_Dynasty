@@ -20,18 +20,18 @@
   };
 
   /* Bank prices in thousands of VND. They swing hard on purpose: that is the reason to trade.
-     Cloth, oxygen, faith and wood each take the same four prices (800, 400, 200, 200) in a different order
-     and peak in their own character's season, so over time no character's resource is worth more than another's.
+     Cloth, oxygen, faith and wood each take the same four prices (200, 300, 400, 800) in a different order
+     and are cheapest in their own character's season, so only the season favours anyone.
      Keep that if you change them. The bank buys at bankFee less. */
   const SEASONS = [
     { id: 'festive', name: 'Festive Season', char: 'weaver',
-      prices: { gold: 800, docs: 600, food: 200, cloth: 800, oxygen: 200, wood: 200, faith: 400 } },
+      prices: { gold: 800, docs: 600, food: 200, cloth: 200, oxygen: 800, wood: 300, faith: 400 } },
     { id: 'harvest', name: 'Harvest Season', char: 'shrimp',
-      prices: { gold: 400, docs: 300, food: 400, cloth: 200, oxygen: 800, wood: 400, faith: 200 } },
+      prices: { gold: 400, docs: 300, food: 400, cloth: 300, oxygen: 200, wood: 400, faith: 800 } },
     { id: 'pilgrim', name: 'Pilgrim Season', char: 'teacher',
-      prices: { gold: 500, docs: 500, food: 300, cloth: 400, oxygen: 200, wood: 200, faith: 800 } },
+      prices: { gold: 500, docs: 500, food: 300, cloth: 400, oxygen: 300, wood: 800, faith: 200 } },
     { id: 'fishing', name: 'Fishing Season', char: 'fish',
-      prices: { gold: 300, docs: 200, food: 600, cloth: 200, oxygen: 400, wood: 800, faith: 200 } }
+      prices: { gold: 300, docs: 200, food: 600, cloth: 800, oxygen: 400, wood: 200, faith: 300 } }
   ];
 
   // Listed in turn order.
@@ -50,12 +50,12 @@
       start: { oxygen: 2, food: 2, wood: 1 },
       milestones: [
         { name: 'Farm Expansion', cost: { oxygen: 3, gold: 3, docs: 2 } },
-        { name: 'Filter System', cost: { oxygen: 3, gold: 3, wood: 2 } }]
+        { name: 'Filter System', cost: { oxygen: 3, gold: 3, food: 2 } }]
     },
     fish: {
       name: 'Fish Farmer', zone: 'river', home: 14, bonus: 'wood',
       story: 'You fled Cambodia during the Civil War. Now you\u2019re a fish farmer in Chau Doc, battling rising tides and bureaucratic barriers. You depend on the Mekong River for your life.',
-      start: { gold: 2, food: 2, wood: 1 },
+      start: { gold: 3, wood: 2 },
       milestones: [
         { name: 'Boat Permit', cost: { wood: 3, gold: 3, docs: 2 } },
         { name: 'Floating Dock', cost: { wood: 3, gold: 3, faith: 2 } }]
@@ -63,7 +63,7 @@
     teacher: {
       name: 'Cham Teacher', zone: 'pagoda', home: 22, bonus: 'faith',
       story: 'You dedicate most of your time to teaching Cham children English and religion. Having grown up enduring starvation during the war, you are a self-taught, passionate advocate for the preservation of Cham culture through education.',
-      start: { docs: 2, gold: 2, faith: 1 },
+      start: { docs: 2, food: 2, faith: 1 },
       milestones: [
         { name: 'Village School', cost: { faith: 3, gold: 3, food: 2 } },
         { name: 'Language Library', cost: { faith: 3, gold: 3, wood: 2 } }]
@@ -109,9 +109,9 @@
     { name: 'Pagoda', zone: 'pagoda', type: 'zone', claim: true, trade: ['docs', 'faith'], text: 'Swap any 1 resource for 1 Doc or 1 Faith, once per turn. The bank also trades both.' },
     { name: 'Flooded Farms', zone: 'pagoda', type: 'lose', res: 'food', alt: 'oxygen', disaster: true, text: 'Lose 1 Food. If none, pay a fine of 1 Oxygen.', icons: ['food', 'oxygen'] },
     { name: 'Temple Fortune', zone: 'black', type: 'temple', text: 'Roll the dice. 1\u20133 Bad Omen: lose 1 Faith. 4\u20136 Blessing: gain 1 Faith.', icons: ['faith'] },
-    { name: 'Office Closed', zone: 'city', type: 'lose', res: 'docs', alt: 'skip', text: 'Lose 1 Doc. If none, skip your next turn.', icons: ['docs'] },
+    { name: 'School Visit', zone: 'city', type: 'gain', res: 'docs', text: 'Gain 1 Doc.', icons: ['docs'] },
     { name: 'Weaver Alley Home', zone: 'city', type: 'home', char: 'weaver', trade: ['gold', 'cloth'], text: 'Brocade Weaver\u2019s home. Swap any 1 resource for 1 Gold or 1 Cloth, once per turn. The bank also trades both.' },
-    { name: 'School Visit', zone: 'city', type: 'gain', res: 'docs', text: 'Gain 1 Doc.', icons: ['docs'] }
+    { name: 'Office Closed', zone: 'city', type: 'lose', res: 'docs', alt: 'skip', text: 'Lose 1 Doc. If none, skip your next turn.', icons: ['docs'] }
   ];
 
   // One copy of each card in the deck.

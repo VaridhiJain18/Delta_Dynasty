@@ -60,7 +60,38 @@
     g.pending = { id: g.nextId++, seat: p.seat, kind, prompt, options, ctx: ctx || {} };
   }
 
-  // Forced Shortage Rule
+  /* Forced Shortage Rule. When the current player cannot pay, they owe a debt: {seat, res, reward, cash, to, donate}.
+     They can trade to get what they need, then pay it, or go home. res lists what is accepted, preferred first. */
+  function owe(g, p, debt) {
+    g.debt = Object.assign({ seat: p.seat }, debt);
+    log(g, p.name + ' owes ' + owed(g.debt) + ' and may trade for it.', 'bad');
+  }
+  const owed = d => (d.cash ? money(d.cash) + ' rent' : d.res.map(one).join(' or '));
+  const canPay = g => { const d = g.debt, p = g.players[d.seat]; return d.cash ? p.cash >= d.cash : d.res.some(r => p.res[r] > 0); };
+  function payDebt(g, p) {
+    const d = g.debt;
+    g.debt = null;
+    if (d.cash) {
+      p.cash -= d.cash; g.players[d.to].cash += d.cash;
+      return log(g, p.name + ' pays ' + g.players[d.to].name + ' ' + money(d.cash) + ' rent.', 'bad');
+    }
+    if (d.donate) return cardEffects.donation(g, p);
+    const r = d.res.find(x => p.res[x] > 0);
+    p.res[r]--;
+    const reward = r === d.res[0] && d.reward;
+    if (reward) Object.keys(reward).forEach(x => { p.res[x] += reward[x]; });
+    log(g, p.name + ' pays ' + one(r) + (reward ? ' and gets ' + Object.keys(reward).map(one).join(' and ') : '') + '.', reward ? 'good' : 'bad');
+  }
+
+  /* How player a feels about player b, from -2 to 2. Fair and generous trades raise it, theft lowers it.
+     Only bots act on it. */
+  const feels = (g, a, b) => (g.goodwill && g.goodwill[a + '>' + b]) || 0;
+  function feel(g, a, b, by) {
+    g.goodwill = g.goodwill || {};
+    g.goodwill[a + '>' + b] = Math.max(-2, Math.min(2, feels(g, a, b) + by));
+  }
+  const marketValue = (g, b) => b.cash + Object.keys(b.res).reduce((s, r) => s + b.res[r] * price(g, r), 0);
+
   function goHome(g, p) {
     p.pos = CHARACTERS[p.char].home;
     log(g, p.name + ' cannot pay and goes back to their Home Zone (no salary).', 'bad');
@@ -74,7 +105,7 @@
   }
 
   function nextTurn(g) {
-    g.trade = null; g.offers = 0; g.trades = 0; g.swapped = false; g.sold = false; g.card = null; g.dice = null; g.move = null;
+    g.trade = null; g.offers = 0; g.trades = 0; g.swapped = false; g.sold = false; g.asked = []; g.card = null; g.dice = null; g.move = null;
     for (;;) {
       g.turn = (g.turn + 1) % g.players.length;
       if (g.turn === g.starter) {
@@ -116,7 +147,7 @@
         }
         const owner = g.players.find(q => q.char === s.char);
         if (!owner) return;
-        if (p.cash < RULES.rent) return goHome(g, p);
+        if (p.cash < RULES.rent) return owe(g, p, { cash: RULES.rent, to: owner.seat });
         p.cash -= RULES.rent; owner.cash += RULES.rent;
         return log(g, p.name + ' pays ' + owner.name + ' ' + money(RULES.rent) + ' rent.', 'bad');
       }
@@ -145,12 +176,12 @@
           p.res[s.alt]--;
           return log(g, s.name + ': no ' + RESOURCES[s.res] + ', so ' + p.name + ' pays ' + one(s.alt) + '.', 'bad');
         }
-        return goHome(g, p);
+        return owe(g, p, { res: s.alt ? [s.res, s.alt] : [s.res], reward: s.reward });
       case 'temple': {
         const r = die(6);
         if (r >= 4) { p.res.faith++; return log(g, 'Temple Fortune: rolled ' + r + ', a Blessing. ' + p.name + ' gains 1 Faith.', 'good'); }
         log(g, 'Temple Fortune: rolled ' + r + ', a Bad Omen. ' + p.name + ' loses 1 Faith.', 'bad');
-        if (p.res.faith > 0) p.res.faith--; else goHome(g, p);
+        if (p.res.faith > 0) p.res.faith--; else owe(g, p, { res: ['faith'] });
         return;
       }
       case 'insurance':
@@ -208,7 +239,7 @@
       log(g, 'The flood takes 1 Food from every uninsured player who has any.', 'bad');
     },
     raid(g, p) {
-      if (!p.res.docs) return goHome(g, p);
+      if (!p.res.docs) return owe(g, p, { res: ['docs'] });
       p.res.docs--; log(g, p.name + ' loses 1 Doc.', 'bad');
     },
     bribe(g, p) {
@@ -253,7 +284,7 @@
     },
     freeride(g, p) { askTravel(g, p); },
     donation(g, p) {
-      if (!p.res.cloth) return goHome(g, p);
+      if (!p.res.cloth) return owe(g, p, { res: ['cloth'], donate: true });
       ask(g, p, 'donate', 'Donate 1 Cloth to which player?', playerOpts(others(g, p)));
     }
   };
@@ -289,7 +320,7 @@
     hostileReply(g, q, v, c) {
       const p = g.players[c.by];
       if (v === 'no') { q.res.gold--; return log(g, q.name + ' pays 1 Gold to refuse the takeover.'); }
-      q.res[c.take]--; p.res[c.take]++; p.res[c.give]--; q.res[c.give]++;
+      feel(g, q.seat, p.seat, -0.3); q.res[c.take]--; p.res[c.take]++; p.res[c.give]--; q.res[c.give]++;
       log(g, p.name + ' swaps ' + one(c.give) + ' for ' + q.name + '\u2019s ' + one(c.take) + '.');
     },
     gamble(g, p, v) {
@@ -313,9 +344,9 @@
       const to = v === 'food' ? 'oxygen' : 'food';
       p.res[v]--; p.res[to]++; log(g, p.name + ' swaps ' + one(v) + ' for ' + one(to) + '.');
     },
-    donate(g, p, v) { p.res.cloth--; g.players[v].res.cloth++; log(g, p.name + ' donates 1 Cloth to ' + g.players[v].name + '.'); },
+    donate(g, p, v) { p.res.cloth--; g.players[v].res.cloth++; feel(g, v, p.seat, 0.5); log(g, p.name + ' donates 1 Cloth to ' + g.players[v].name + '.'); },
     stealWho(g, p, v) { ask(g, p, 'steal', 'Which resource do you steal from ' + g.players[v].name + '?', resOpts(owned(g.players[v])), { from: v }); },
-    steal(g, p, v, c) { g.players[c.from].res[v]--; p.res[v]++; log(g, p.name + ' steals ' + one(v) + ' from ' + g.players[c.from].name + '.'); },
+    steal(g, p, v, c) { g.players[c.from].res[v]--; p.res[v]++; feel(g, c.from, p.seat, -0.6); log(g, p.name + ' steals ' + one(v) + ' from ' + g.players[c.from].name + '.'); },
     gift(g, q, v, c) { nextGift(g, g.players[c.by], c.queue, c.gifts.concat([[q.seat, v]])); },
     taxFrom(g, p, v, c) {
       const from = g.players[v];
@@ -357,7 +388,7 @@
   function atClaimSpot(p) { return !!SPACES[p.pos].claim || p.pos === CHARACTERS[p.char].home; }
   function claimable(g) {
     const p = cur(g);
-    if (!free(g) || g.stage !== 'act' || !atClaimSpot(p)) return [];
+    if (!free(g) || g.debt || g.stage !== 'act' || !atClaimSpot(p)) return [];
     return [0, 1].filter(i => !p.done[i] && canAfford(p, CHARACTERS[p.char].milestones[i].cost));
   }
 
@@ -402,9 +433,17 @@
       if (a.yes) {
         if (!covers(me, t.get)) return 'You cannot cover that trade.';
         if (!covers(from, t.give)) { g.trade = null; log(g, from.name + ' can no longer cover the trade.'); return null; }
+        // Each side remembers how the other treated them, at today's bank prices. Helping someone in debt counts extra.
+        const edge = (marketValue(g, t.give) - marketValue(g, t.get)) / 400, wasStuck = g.debt && !canPay(g);
+        feel(g, seat, t.from, edge + 0.1); feel(g, t.from, seat, 0.1 - edge);
         moveBundle(from, me, t.give); moveBundle(me, from, t.get);
+        if (wasStuck && canPay(g)) feel(g, t.from, seat, 0.5);
+        g.asked = (g.asked || []).filter(s => s !== seat);
         log(g, from.name + ' and ' + me.name + ' trade: ' + describe(t.give) + ' for ' + describe(t.get) + '.', 'trade');
-      } else log(g, me.name + ' declines ' + from.name + '\u2019s offer.');
+      } else {
+        log(g, me.name + ' declines ' + from.name + '\u2019s offer.');
+        g.refused = g.refused || {}; g.refused[t.from + '>' + seat] = g.round; // bots wait before asking again
+      }
       g.trade = null;
       return null;
     }
@@ -464,7 +503,7 @@
         if (!give || !get) return 'That offer is not valid.';
         if (give.empty && get.empty) return 'The offer is empty.';
         if (!covers(me, give)) return 'You do not have that much to give.';
-        g.offers = (g.offers || 0) + 1; // this turn; bots use it to avoid nagging
+        g.offers = (g.offers || 0) + 1; g.asked = (g.asked || []).concat(a.to); // this turn; bots use both to avoid nagging
         g.trade = { id: g.nextId++, from: seat, to: a.to, give, get };
         log(g, me.name + ' offers ' + to.name + ' ' + describe(give) + ' for ' + describe(get) + '.', 'trade');
         return null;
@@ -473,8 +512,20 @@
         if (!g.trade) return 'There is no offer to cancel.';
         g.trade = null;
         return null;
+      case 'pay':
+        if (!g.debt) return 'You owe nothing.';
+        if (!canPay(g)) return 'You do not have it yet.';
+        payDebt(g, me);
+        return null;
+      case 'home':
+        if (!g.debt) return 'You owe nothing.';
+        if (canPay(g)) return 'You can pay, so you must.';
+        g.debt = null; g.trade = null;
+        goHome(g, me);
+        return null;
       case 'end':
         if (g.stage !== 'act') return 'Roll first.';
+        if (g.debt) return 'Pay what you owe or go home first.';
         nextTurn(g);
         return null;
     }
@@ -492,6 +543,6 @@
   // What clients may see: everything except the order of the deck.
   const publicView = g => Object.assign({}, g, { deck: g.deck.length, discard: g.discard.length });
 
-  root.DD = { createGame, apply, bankList, swapList, tradesLeft, sellPrice, claimable, atClaimSpot, price, waitingFor, describe, publicView, setRng, land, cardEffects, log };
+  root.DD = { createGame, apply, bankList, swapList, tradesLeft, sellPrice, claimable, atClaimSpot, price, waitingFor, owed, canPay, feels, describe, publicView, setRng, land, cardEffects, log };
   if (typeof module !== 'undefined') module.exports = root.DD;
 })(typeof window !== 'undefined' ? window : globalThis);

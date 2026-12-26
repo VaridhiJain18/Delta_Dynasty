@@ -313,16 +313,22 @@
       h = '<h2>' + (myName === 'You' ? 'Your turn' : myName + '\u2019s turn') + '</h2>' + proxy;
       if (g.trade) h += '<p>Offer sent to ' + esc(g.players[g.trade.to].name) + '.</p>' + btn('Cancel offer', { t: 'cancel' }, 'quiet');
       h += '<div class="opts">';
+      if (g.debt) {
+        const canPay = DD.canPay(g);
+        h = h.replace('<div class="opts">', '<p>You owe <b>' + esc(DD.owed(g.debt)) + '</b>. ' + (canPay ? 'You can pay it now.' : 'Trade with a player to get it, or go back to your Home Zone without salary.') + '</p><div class="opts">');
+        if (canPay) h += btn('Pay ' + (g.debt.cash ? vnd(g.debt.cash) : esc(DD.describe({ res: { [g.debt.res.find(r => cur.res[r])]: 1 } }))), { t: 'pay' }, 'claim');
+      }
       if (g.stage === 'roll') h += btn('Roll the dice', { t: 'roll' });
       DD.claimable(g).forEach(i => { h += btn('Complete ' + CHARACTERS[cur.char].milestones[i].name, { t: 'claim', i }, 'claim'); });
       if (!g.trade) h += '<button class="quiet" data-trade>Trade with a player</button>';
-      if (g.stage === 'act') h += btn('End turn', { t: 'end' });
+      if (g.debt && !DD.canPay(g)) h += btn('Go home', { t: 'home' }, 'quiet');
+      if (g.stage === 'act' && !g.debt) h += btn('End turn', { t: 'end' });
       h += '</div>';
       const swap = DD.swapList(g), mine = RES.filter(r => cur.res[r]);
       if (swap.length && mine.length) h += '<div class="swapbox"><label>Swap 1 <select id="swapGive">' + mine.map(r => '<option value="' + r + '">' + RESOURCES[r] + '</option>').join('') + '</select> for</label>' +
         swap.map(r => '<button class="small" data-swap="' + r + '">' + icon(r) + '1 ' + (r === 'docs' ? 'Doc' : RESOURCES[r]) + '</button>').join('') + '<small>You can swap or sell to the bank this turn, not both.</small></div>';
       if (g.stage === 'act' && SPACES[cur.pos].trade && g.blockedRound !== g.round) h += '<p>Bank trades left this turn: ' + DD.tradesLeft(g) + (g.swapped ? '. You swapped, so you can only buy.' : '') + '</p>';
-      if (g.stage === 'act' && DD.atClaimSpot(cur) && !DD.claimable(g).length) h += '<p>Milestones can be completed here once you have the resources.</p>';
+      if (g.stage === 'act' && DD.atClaimSpot(cur) && !g.debt && !DD.claimable(g).length) h += '<p>Milestones can be completed here once you have the resources.</p>';
     } else {
       h = '<h2>' + esc(cur.name) + '\u2019s turn</h2>' + (g.trade ? '<p>Waiting for ' + esc(w.name) + ' to answer a trade offer.</p>' : '');
     }

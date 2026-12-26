@@ -3,7 +3,7 @@
 (function (root) {
   const D = root.DDData || require('./data.js');
   const DD = root.DD || require('./engine.js');
-  const { RESOURCES, SEASONS, CHARACTERS } = D;
+  const { RESOURCES, SEASONS, CHARACTERS, SPACES } = D;
   const RES = Object.keys(RESOURCES);
   const NAMES = { weaver: 'Mai (bot)', shrimp: 'Tuan (bot)', fish: 'Hai (bot)', teacher: 'Amina (bot)' };
 
@@ -13,7 +13,10 @@
   const FAIR = 1.1;                 // worth paying for something needed
   // What the bank must pay, times the average price, before they sell: a spare, a spare when short of cash, something needed.
   const GOOD = 0.9, THRIFTY = 0.7, PEAK = 1.5;
-  const OFFER_CHANCE = 0.35;        // per turn, when another player has something they need
+  // Trading with players. They price things between the average and today's bank price.
+  const OFFER_CHANCE = 0.8, MAX_OFFERS = 3; // per turn, when some deal helps both sides
+  const TODAY = 0.35;               // weight of today's price
+  const HOME_COST = 1.2;            // times the typical price: being sent home from just short of a full lap
 
   const average = {};
   RES.forEach(r => { average[r] = SEASONS.reduce((s, x) => s + x.prices[r], 0) / SEASONS.length; });
@@ -22,22 +25,24 @@
   const undone = p => CHARACTERS[p.char].milestones.filter((m, i) => !p.done[i]);
   const need = (p, r) => undone(p).reduce((s, m) => s + (m.cost[r] || 0), 0);
 
-  function worth(p) {
+  function worth(p, value) {
+    value = value || average;
     let v = p.cash - p.skip * SKIPPED_TURN + (p.insured ? INSURED : 0) + (p.seed ? average[p.seed] * 0.9 : 0);
     RES.forEach(r => {
       const n = Math.min(p.res[r], need(p, r));
-      v += average[r] * (n * NEEDED + (p.res[r] - n) * SPARE);
+      v += value[r] * (n * NEEDED + (p.res[r] - n) * SPARE);
     });
     CHARACTERS[p.char].milestones.forEach((m, i) => {
       if (p.done[i]) v += MILESTONE + RES.reduce((s, r) => s + (m.cost[r] || 0) * average[r] * NEEDED, 0);
     });
     return v;
   }
+  const homeCost = p => HOME_COST * typical * ((p.pos - CHARACTERS[p.char].home + SPACES.length) % SPACES.length) / SPACES.length;
   // My position, minus a little for how well the others are doing.
   function score(g, seat) {
     if (g.winner !== null) return g.winner === seat ? 1e6 : -1e6;
     const rest = g.players.filter(p => p.seat !== seat);
-    return worth(g.players[seat]) - 0.3 * rest.reduce((s, p) => s + worth(p), 0) / rest.length;
+    return worth(g.players[seat]) - (g.debt && g.debt.seat === seat ? homeCost(g.players[seat]) : 0) - 0.3 * rest.reduce((s, p) => s + worth(p), 0) / rest.length;
   }
 
   /* ---------- questions: try each option on a copy of the game ---------- */
@@ -82,7 +87,17 @@
     return best;
   }
 
+  // In debt: pay if possible, or sell a spare to the bank to cover the rent when that beats going home.
+  function settle(g, p) {
+    if (DD.canPay(g)) return { t: 'pay' };
+    if (!g.debt.cash || g.swapped) return null;
+    const loss = r => average[r] * SPARE - DD.sellPrice(g, r) + g.debt.cash;
+    const r = DD.bankList(g).filter(x => p.res[x] > need(p, x) && p.cash + DD.sellPrice(g, x) >= g.debt.cash && loss(x) < homeCost(p)).sort((a, b) => loss(a) - loss(b))[0];
+    return r ? { t: 'bank', res: r, dir: 'sell' } : null;
+  }
+
   function business(g, p) {
+    if (g.debt) return settle(g, p);
     const claims = DD.claimable(g);
     if (claims.length) return { t: 'claim', i: claims[0] };
     const bank = DD.bankList(g);
@@ -116,30 +131,65 @@
   }
 
   /* ---------- trading with players ---------- */
+  const after = (p, plus, minus) => {
+    const q = Object.assign({}, p, { res: Object.assign({}, p.res) });
+    q.cash += plus.cash - minus.cash;
+    RES.forEach(r => { q.res[r] += (plus.res[r] || 0) - (minus.res[r] || 0); });
+    return q;
+  };
+  const today = g => { const v = {}; RES.forEach(r => { v[r] = average[r] * (1 - TODAY) + DD.price(g, r) * TODAY; }); return v; };
+  // What a position is worth in a trade, counting a debt this player still has to pay.
+  function position(g, p, value) {
+    const d = g.debt;
+    if (!d || d.seat !== p.seat) return worth(p, value);
+    if (d.cash) return worth(p, value) - (p.cash >= d.cash ? d.cash : homeCost(p));
+    const r = d.res.find(x => p.res[x] > 0);
+    if (!r) return worth(p, value) - homeCost(p);
+    return worth(after(p, { cash: 0, res: (r === d.res[0] && d.reward) || {} }, { cash: 0, res: { [r]: 1 } }), value);
+  }
+  const ready = p => RES.every(r => p.res[r] >= need(p, r));
+  const winsWith = (before, p) => ready(p) && !ready(before);
+
+  // Bots take any deal that profits them, and a small loss for someone they like or someone in trouble.
   function wantsTrade(g, seat) {
-    const t = g.trade, me = g.players[seat], from = g.players[t.from];
-    const after = (p, plus, minus) => {
-      const q = JSON.parse(JSON.stringify(p));
-      q.cash += plus.cash - minus.cash;
-      RES.forEach(r => { q.res[r] += (plus.res[r] || 0) - (minus.res[r] || 0); });
-      return q;
-    };
+    const t = g.trade, me = g.players[seat], from = g.players[t.from], value = today(g);
     const mine = after(me, t.give, t.get), theirs = after(from, t.get, t.give);
     if (mine.cash < 0 || RES.some(r => mine.res[r] < 0)) return false;
-    const ready = p => RES.every(r => p.res[r] >= need(p, r));
-    if (ready(theirs) && !ready(from)) return false; // would hand them the win
-    return worth(mine) > worth(me);
-  }
-  function makeOffer(g, p, rand) {
-    if (g.offers || rand() > OFFER_CHANCE) return null;
-    const deals = [];
-    RES.filter(r => p.res[r] < need(p, r)).forEach(r => {
-      const cash = Math.round(average[r] * 1.15 / 50) * 50;
-      if (p.cash >= cash) g.players.forEach(q => { if (q !== p && q.res[r] > need(q, r)) deals.push({ t: 'offer', to: q.seat, give: { cash }, get: { res: { [r]: 1 } } }); });
-    });
-    return deals.length ? deals[Math.floor(rand() * deals.length)] : null;
+    if (winsWith(from, theirs)) return false; // would hand them the win
+    const mood = DD.feels(g, seat, t.from), stuck = g.debt && g.debt.seat === t.from && !DD.canPay(g);
+    const favour = typical * (0.03 + 0.08 * mood + (stuck && mood > -1 ? 0.3 : 0));
+    return position(g, mine, value) - position(g, me, value) > -favour;
   }
 
+  // The best one-for-one, buying or selling deal that profits both sides. The price starts at today's bank
+  // prices and moves only as far as needed; players they like get a bigger share.
+  function makeOffer(g, p, rand) {
+    const stuck = g.debt && !DD.canPay(g), value = today(g), asked = g.asked || [];
+    if (!stuck && ((g.offers || 0) >= MAX_OFFERS || rand() > OFFER_CHANCE)) return null;
+    const none = { cash: 0, res: {} }, before = position(g, p, value);
+    let best = null, top = 0;
+    g.players.forEach(q => {
+      const no = (g.refused || {})[p.seat + '>' + q.seat];
+      if (q === p || asked.includes(q.seat) || (!stuck && no && g.round - no < 2)) return;
+      const mood = DD.feels(g, p.seat, q.seat), theirBefore = position(g, q, value);
+      RES.concat(null).forEach(get => RES.concat(null).forEach(give => {
+        if (get === give || (get && !q.res[get]) || (give && !p.res[give])) return;
+        const a = { cash: 0, res: give ? { [give]: 1 } : {} }, b = get ? { cash: 0, res: { [get]: 1 } } : none;
+        const mine = after(p, b, a), theirs = after(q, a, b);
+        if (winsWith(q, theirs) || winsWith(p, mine)) return; // nobody should agree to those
+        const gain = position(g, mine, value) - before, their = position(g, theirs, value) - theirBefore, both = gain + their;
+        if (both < 0.1 * typical) return;
+        const fair = (get ? DD.price(g, get) : 0) - (give ? DD.price(g, give) : 0);
+        const low = -their + both * Math.max(0.1, 0.2 + 0.1 * mood), high = gain - both * 0.2;
+        let cash = Math.round(Math.max(low, Math.min(high, fair)) / 10) * 10; // positive: I pay it
+        cash = Math.max(-q.cash, Math.min(p.cash, cash));
+        if (gain - cash <= 0 || their + cash <= 0) return;
+        const s = gain - cash + 0.1 * mood * (their + cash) + rand();
+        if (s > top) { top = s; best = { t: 'offer', to: q.seat, give: { cash: Math.max(0, cash), res: a.res }, get: { cash: Math.max(0, -cash), res: b.res } }; }
+      }));
+    });
+    return best;
+  }
   // Only call this when the game is waiting for `seat`.
   function decide(g, seat, rand) {
     rand = rand || Math.random;
@@ -147,12 +197,13 @@
     if (g.trade) return { t: 'answer', id: g.trade.id, yes: wantsTrade(g, seat) };
     if (g.stage === 'roll') return { t: 'roll' };
     const p = g.players[seat];
-    return business(g, p) || makeOffer(g, p, rand) || { t: 'end' };
+    return business(g, p) || makeOffer(g, p, rand) || { t: g.debt ? 'home' : 'end' };
   }
   // A move that is always legal, in case decide() ever fails.
   function fallback(g) {
     if (g.pending) return { t: 'choose', id: g.pending.id, v: g.pending.options[0].v };
     if (g.trade) return { t: 'answer', id: g.trade.id, yes: false };
+    if (g.debt) return { t: DD.canPay(g) ? 'pay' : 'home' };
     return { t: g.stage === 'roll' ? 'roll' : 'end' };
   }
 

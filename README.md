@@ -14,9 +14,9 @@ If someone refreshes, they keep their seat. If they close the tab, they can open
 
 The printed game, with bots added, bank rules reworked so nobody can make endless money, and a few spaces moved so all four characters have about the same chance.
 
-Bank prices swing hard between seasons, from 200k to 800k. Cloth, oxygen, faith and wood each peak in their own character's season and take the same four prices, so none is worth more over time. Prices are in [js/data.js](js/data.js) under `SEASONS`.
+Bank prices swing hard between seasons, from 200k to 800k. Cloth, oxygen, faith and wood take the same four prices in a different order, and each is cheapest in its own character's season. Prices are in [js/data.js](js/data.js) under `SEASONS`.
 
-### Changes from the printed board
+### Changes from the printed game
 
 | Position | Printed | Now |
 |---|---|---|
@@ -26,10 +26,20 @@ Bank prices swing hard between seasons, from 200k to 800k. Cloth, oxygen, faith 
 | Pagoda to City crossing | Government Subsidy | Temple Fortune |
 | Farm, before Farm Zone | Flooded Farms | Religious Blessing |
 | Pagoda, after Pagoda | Religious Blessing | Flooded Farms |
+| City, before Weaver Alley Home | Office Closed | School Visit |
+| City, after Weaver Alley Home | School Visit | Office Closed |
 
-The Fish Farmer starts with 2 Gold, 2 Food and 1 Wood instead of 3 Food, 1 Doc and 1 Wood.
+| Character | Printed | Now |
+|---|---|---|
+| Fish Farmer starts with | 3 Food, 1 Doc, 1 Wood | 3 Gold, 2 Wood |
+| Cham Teacher starts with | 2 Docs, 2 Gold, 1 Faith | 2 Docs, 2 Food, 1 Faith |
+| Shrimp Farmer's Filter System | 3 Oxygen, 3 Gold, 2 Wood | 3 Oxygen, 3 Gold, 2 Food |
 
-Win rates in 1,200 four-player bot games: Weaver 26%, Shrimp Farmer 25%, Fish Farmer 22%, Cham Teacher 28%. The order of the spaces matters most: a good space helps whoever's home is just behind it. Check the win rates again after moving any.
+Win rates in 1,000 four-player bot games: Weaver 27%, Shrimp Farmer 24%, Fish Farmer 25%, Cham Teacher 24%. The order of the spaces matters most: a good space helps whoever's home is just behind it. Check the win rates again after moving any.
+
+### Bots
+
+Bots offer deals that profit both sides, starting from today's bank price. They keep a goodwill score for each player: fair and generous deals raise it, stingy deals and stealing lower it. They take a small loss for someone they like, or for someone who can't pay a space. They never make a trade that hands someone the win.
 
 ## Where the rules needed a decision
 
@@ -42,7 +52,7 @@ Win rates in 1,200 four-player bot games: Weaver 26%, Shrimp Farmer 25%, Fish Fa
 | Money | In thousands of VND, like the price tables: 1,500k to start, 200k rent |
 | Salary | 200k VND for passing or landing on your Home Zone |
 | Where milestones can be completed | Your own Home Zone, the four Named Zones, or any Action space |
-| "If none, pay" | The first resource is taken if you have it, otherwise the second. With neither, you go home without salary or the home bonus. |
+| "If none, pay" | The first resource is taken if you have it, otherwise the second. With neither, you may trade with other players first, then pay. If you still can't, you go home without salary or the home bonus. The same goes for rent and cards. |
 | Boat Workshop | 1 Wood gets 1 Cloth and 1 Food. Paying the 1 Gold fine gets nothing. |
 | Insurance | Covers Flooded Farms, Polluted Waters, Floating House Drowns and Flash Flood |
 | Seed Bank | Holds 1 resource. You get 2 back when you next land there. |
@@ -64,10 +74,10 @@ Plain HTML, CSS and JavaScript with no build step. When you change a script or t
 |---|---|
 | `js/data.js` | Prices, amounts, spaces, cards and characters. Rebalance here. |
 | `js/engine.js` | The rules |
-| `js/bot.js` | The computer players. Uses the bank's average prices to decide what things are worth. |
+| `js/bot.js` | The computer players. Prices, trading and goodwill settings are at the top. |
 | `js/room.js` | Lobby, host and guests |
 | `js/net.js` | Messages between browsers |
 | `js/ui.js`, `styles.css` | Screens and board |
-| `test/engine.test.js` | Tests every space and card, then plays 550 games between bots, checking that each character wins about a quarter with four players, and 1,200 random games. Run `node test/engine.test.js`. |
+| `test/engine.test.js` | Tests every space and card, then plays 590 games between bots, checking that each character wins about a quarter with four players, and 1,200 random games. Run `node test/engine.test.js`. |
 
 GitHub Pages can't run a server, so browsers exchange messages through two free public MQTT relays (EMQX and HiveMQ), encrypted with a key made from the room code. The relays come with no uptime guarantee. Anyone with the room code can join, so share it only with your players.

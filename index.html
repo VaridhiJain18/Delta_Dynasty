@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@400;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=4">
+<link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -101,11 +101,13 @@
   <h3>The bank</h3>
   <p id="bankRule"></p>
   <p>Spaces with two arrows let you swap any 1 resource for 1 of the two shown, once per turn. The bank also buys and sells those two there. In one turn you can swap or sell to the bank, not both. Markets buy and sell everything.</p>
-  <p>Prices swing hard every 2 rounds, when the season dice is rolled: the same resource can cost 200k in one season and 800k in another. Buy when it is cheap, and trade with other players when it is not.</p>
+  <p>Prices swing hard every 2 rounds, when the season dice is rolled: the same resource can cost 200k in one season and 800k in another. Your own bonus resource is cheapest in the season that matches your colour. Buy when it is cheap, and trade with other players when it is not.</p>
+  <h3>Bots</h3>
+  <p>Bots accept deals that profit them, and make offers that help both sides. They remember how you treat them: fair deals and help earn small favours later, and stealing from them does the opposite. They go easier on anyone who can&rsquo;t pay.</p>
   <h3>Milestones</h3>
   <p>Once you have the resources, complete a milestone on your Home Zone, on Weaver Alley, Farm Zone, Fishing Zone or Pagoda, or on any Action space.</p>
   <h3>If you can&rsquo;t pay</h3>
-  <p>If a space or card demands something and you can&rsquo;t cover it or its fine, you go back to your Home Zone without collecting salary.</p>
+  <p>If a space or card demands something and you can&rsquo;t cover it or its fine, you can first trade with other players to get it, then pay. You can make as many offers as you like. If nobody helps, you go back to your Home Zone without collecting salary.</p>
   <h3>Free travel</h3>
   <p>Free Ride and the Religious Blessing space take you clockwise to any space, which you then resolve. You collect your salary if you pass or reach your Home Zone.</p>
   <h3>Insurance</h3>
@@ -116,11 +118,11 @@
 <div id="toast" role="alert" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.18.1/dist/mqtt.min.js" integrity="sha384-gf4djWDygxMaQPbjYqXMQ5debULwSwvKASjpxbwePfeJXOWp/h4naSWT4LEX5FwM" crossorigin="anonymous"></script>
-<script src="js/data.js?v=4"></script>
-<script src="js/engine.js?v=4"></script>
-<script src="js/bot.js?v=4"></script>
-<script src="js/net.js?v=4"></script>
-<script src="js/room.js?v=4"></script>
-<script src="js/ui.js?v=4"></script>
+<script src="js/data.js?v=5"></script>
+<script src="js/engine.js?v=5"></script>
+<script src="js/bot.js?v=5"></script>
+<script src="js/net.js?v=5"></script>
+<script src="js/room.js?v=5"></script>
+<script src="js/ui.js?v=5"></script>
 </body>
 </html>

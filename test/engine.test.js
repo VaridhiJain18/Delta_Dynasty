@@ -40,6 +40,8 @@ function carded(id, res, tweak) {
   return [g, p];
 }
 const HOME = 30;
+// Gives up on a debt, which sends the player home.
+const giveUp = ([g, p]) => { assert.ok(g.debt && g.debt.seat === 0, 'no debt'); assert.notStrictEqual(DD.apply(g, 0, { t: 'end' }), null); assert.strictEqual(DD.apply(g, 0, { t: 'home' }), null); assert.ok(!g.debt); return p; };
 
 test('board matches the design', () => {
   assert.strictEqual(D.SPACES.length, 32);
@@ -59,10 +61,28 @@ test('spaces that take something: resource, then fallback, then home', () => {
       assert.strictEqual(p.res[s.alt], 0, s.name + ' fallback');
       assert.strictEqual(p.pos, at(s.name));
     }
-    [, p] = landed(s.name, {});
-    if (s.alt === 'skip') assert.strictEqual(p.skip, 1);
-    else { assert.strictEqual(p.pos, HOME, s.name + ' shortage'); assert.strictEqual(p.cash, 1500); }
+    if (s.alt === 'skip') assert.strictEqual(landed(s.name, {})[1].skip, 1);
+    else { p = giveUp(landed(s.name, {})); assert.strictEqual(p.pos, HOME, s.name + ' shortage'); assert.strictEqual(p.cash, 1500); }
   });
+});
+
+test('a player who cannot pay may trade first', () => {
+  const deal = (g, give, get, to = 1) => { assert.strictEqual(DD.apply(g, 0, { t: 'offer', to, give, get }), null); assert.strictEqual(DD.apply(g, to, { t: 'answer', id: g.trade.id, yes: true }), null); };
+  let [g, p] = landed('Bridge Toll', { cloth: 1 }, h => set(h.players[1], { wood: 1 }));
+  assert.ok(p.pos === at('Bridge Toll') && DD.owed(g.debt) === '1 Wood or 1 Food');
+  assert.ok(DD.apply(g, 0, { t: 'pay' }), 'has nothing yet'); assert.ok(DD.apply(g, 1, { t: 'home' }), 'not their debt');
+  deal(g, { res: { cloth: 1 } }, { res: { wood: 1 } });
+  assert.ok(DD.apply(g, 0, { t: 'home' }), 'can pay now, so must'); assert.ok(DD.apply(g, 0, { t: 'end' }));
+  assert.strictEqual(DD.apply(g, 0, { t: 'pay' }), null);
+  assert.ok(p.pos === at('Bridge Toll') && p.res.wood === 0 && !g.debt); assert.strictEqual(DD.apply(g, 0, { t: 'end' }), null);
+  [g, p] = landed('Boat Workshop', {}, h => set(h.players[1], { wood: 1 })); deal(g, { cash: 300 }, { res: { wood: 1 } }); DD.apply(g, 0, { t: 'pay' });
+  assert.ok(p.res.cloth === 1 && p.res.food === 1 && p.res.wood === 0, 'still gets the reward');
+  [g, p] = landed('Farm Zone Home', { food: 1 }, (_, q) => { q.cash = 50; }); deal(g, { res: { food: 1 } }, { cash: 300 }, 2); DD.apply(g, 0, { t: 'pay' });
+  assert.ok(p.cash === 150 && g.players[1].cash === 1700, 'rent');
+  [g, p] = landed('Farm Zone Home', { food: 1 }, (_, q) => { q.cash = 50; }); DD.apply(g, 0, { t: 'bank', res: 'food', dir: 'sell' }); assert.ok(DD.canPay(g), 'can sell to the bank here');
+  [g, p] = carded('donation', { gold: 1 }, h => set(h.players[1], { cloth: 1 })); deal(g, { res: { gold: 1 } }, { res: { cloth: 1 } }); DD.apply(g, 0, { t: 'pay' }); choose(g, 2);
+  assert.strictEqual(g.players[2].res.cloth, 1);
+  [g, p] = landed('Smuggling Checkpoint', {}); assert.strictEqual(DD.claimable(g).length, 0);
 });
 
 test('insurance cancels exactly one disaster', () => {
@@ -81,7 +101,7 @@ test('gain, skip, temple, festive grounds, seed bank, travel', () => {
   assert.strictEqual(landed('Drunken Farmer', {})[1].skip, 1);
   assert.strictEqual(landed('Temple Fortune', { faith: 1 }, () => dice(3))[1].res.faith, 0);
   assert.strictEqual(landed('Temple Fortune', { faith: 1 }, () => dice(4))[1].res.faith, 2);
-  assert.strictEqual(landed('Temple Fortune', {}, () => dice(1))[1].pos, HOME);
+  assert.strictEqual(giveUp(landed('Temple Fortune', {}, () => dice(1))).pos, HOME);
   let [g, p] = landed('Festive Grounds', { faith: 1 }); choose(g, 'gold');
   assert.ok(p.res.gold === 2 && p.res.faith === 0);
   [g, p] = landed('Seed Bank', { gold: 1 }); choose(g, 'gold');
@@ -93,19 +113,19 @@ test('gain, skip, temple, festive grounds, seed bank, travel', () => {
 
 test('travel is clockwise and pays salary for passing or reaching home', () => {
   const go = (from, to) => { const [g, p] = landed(from, {}); choose(g, to); return p; };
-  assert.strictEqual(go('Religious Blessing', at('Office Closed')).cash, 1500, 'stops before home');
-  assert.strictEqual(go('Religious Blessing', at('School Visit')).cash, 1700, 'passes home');
+  assert.strictEqual(go('Religious Blessing', at('Temple Fortune')).cash, 1500, 'stops before home');
+  assert.strictEqual(go('Religious Blessing', at('Office Closed')).cash, 1700, 'passes home');
   const p = go('Religious Blessing', HOME); assert.ok(p.cash === 1700 && p.res.cloth === 1, 'lands on home');
   assert.strictEqual(go('Religious Blessing', at('Market')).cash, 1700, 'nearly a full lap');
   let [g, q] = carded('freeride', {}); choose(g, at('Government Subsidy')); assert.strictEqual(q.cash, 1500);
-  [g, q] = carded('freeride', {}, (_, x) => { x.pos = 24; }); choose(g, at('School Visit')); assert.strictEqual(q.cash, 1700);
+  [g, q] = carded('freeride', {}, (_, x) => { x.pos = 24; }); choose(g, at('Office Closed')); assert.strictEqual(q.cash, 1700);
 });
 
 test('home zones: bonus, rent, rent shortage', () => {
   let [g, p] = landed('Weaver Alley Home', {}); assert.strictEqual(p.res.cloth, 1);
   [g, p] = landed('Farm Zone Home', {}); assert.ok(p.cash === 1300 && g.players[1].cash === 1700);
   [g, p] = landed('Farm Zone Home', {}, (_, q) => { q.cash = 100; });
-  assert.ok(p.cash === 100 && p.pos === HOME && g.players[1].cash === 1500);
+  giveUp([g, p]); assert.ok(p.cash === 100 && p.pos === HOME && g.players[1].cash === 1500);
 });
 
 test('cards', () => {
@@ -121,7 +141,7 @@ test('cards', () => {
   [g, p] = carded('flood', { food: 2 }, h => { h.players[1].res.food = 1; h.players[1].insured = true; });
   assert.ok(p.res.food === 1 && g.players[1].res.food === 1 && !g.players[1].insured && g.players[2].res.food === 0);
   assert.strictEqual(carded('raid', { docs: 1 })[1].res.docs, 0);
-  assert.strictEqual(carded('raid', {})[1].pos, HOME);
+  assert.strictEqual(giveUp(carded('raid', {})).pos, HOME);
   [g, p] = carded('bribe', { gold: 1 }); choose(g, 'yes'); assert.ok(p.res.docs === 1 && p.res.gold === 0);
   [g, p] = carded('gifts', { gold: 1, food: 1 }, h => { set(h.players[1], { wood: 1, docs: 1 }); set(h.players[3], { faith: 1 }); });
   choose(g, 'gold'); assert.strictEqual(g.pending.seat, 1); choose(g, 'wood');
@@ -143,7 +163,7 @@ test('cards', () => {
   [g, p] = carded('farming', { oxygen: 1 }); choose(g, 'oxygen'); assert.strictEqual(p.res.food, 1);
   [g, p] = carded('freeride', {}); choose(g, at('Government Subsidy')); assert.strictEqual(p.res.gold, 1);
   [g, p] = carded('donation', { cloth: 1 }); choose(g, 3); assert.strictEqual(g.players[3].res.cloth, 1);
-  assert.strictEqual(carded('donation', {})[1].pos, HOME);
+  assert.strictEqual(giveUp(carded('donation', {})).pos, HOME);
 });
 
 test('salary once per lap, and bank trading only on the shown resources', () => {
@@ -176,12 +196,12 @@ test('a turn allows a swap or bank sales, not both', () => {
   DD.apply(g, 0, { t: 'end' }); assert.ok(!g.sold);
 });
 
-test('prices are volatile, and no character has the better resource', () => {
+test('prices are volatile, and only the season favours a character', () => {
   RES.forEach(r => { const x = D.SEASONS.map(s => s.prices[r]); assert.ok(Math.max(...x) >= 2 * Math.min(...x) && Math.min(...x) > D.RULES.bankFee, r); });
   const own = CH.map(c => D.CHARACTERS[c].bonus);
   own.forEach((r, i) => {
     assert.deepStrictEqual(D.SEASONS.map(s => s.prices[r]).sort(), D.SEASONS.map(s => s.prices[own[0]]).sort());
-    assert.strictEqual(D.SEASONS.find(s => s.char === CH[i]).prices[r], Math.max(...D.SEASONS.map(s => s.prices[r])));
+    assert.ok(D.SEASONS.every(s => s.char === CH[i] || s.prices[r] > D.SEASONS.find(x => x.char === CH[i]).prices[r]), r + ' is cheapest in its own season');
   });
   CH.forEach(c => assert.strictEqual(Object.values(D.CHARACTERS[c].start).reduce((a, b) => a + b), 5));
 });
@@ -253,11 +273,45 @@ test('seasons last two rounds and skipped turns still count', () => {
 test('bots answer trades sensibly', () => {
   const g = game(), b = g.players[1];
   const ask = (give, get) => { DD.apply(g, 0, { t: 'offer', to: 1, give, get }); const a = Bot.decide(g, 1, rand); g.trade = null; return a.yes; };
-  assert.strictEqual(ask({ cash: 500 }, { res: { food: 1 } }), true);
+  assert.strictEqual(ask({ cash: 500 }, { res: { wood: 1 } }), true);
   assert.strictEqual(ask({ cash: 1 }, { res: { oxygen: 1 } }), false);
   assert.strictEqual(ask({ cash: 500 }, { res: { docs: 1 } }), false, 'has none to give');
   b.res.gold = 5; const w = g.players[0]; w.done[0] = true; set(w, { cloth: 3, gold: 2, faith: 2 });
   assert.strictEqual(ask({ cash: 1400 }, { res: { gold: 1 } }), false, 'would hand over the win');
+});
+
+test('bots show goodwill, but only so much', () => {
+  const g = game(); g.stage = 'act'; g.season.idx = 1; g.players[0].pos = at('Bridge Toll');
+  const yes = cash => { DD.apply(g, 0, { t: 'offer', to: 1, give: { cash }, get: { res: { food: 1 } } }); const a = Bot.decide(g, 1, rand); g.trade = null; return a.yes; };
+  const least = () => { let c = 0; while (!yes(c)) c += 10; return c; };
+  set(g.players[1], { food: 5 });
+  const normal = least();
+  g.goodwill = { '1>0': 2 }; const friend = least();
+  g.goodwill = { '1>0': -2 }; const thief = least();
+  g.goodwill = {}; set(g.players[0], {}); g.debt = { seat: 0, res: ['wood', 'food'] }; const stuck = least();
+  console.log('   least they take for 1 spare Food: ' + [normal, friend, thief, stuck].map(D.money).join(', ') + ' (normal, friend, thief, in debt)');
+  assert.ok(friend < normal && normal < thief && stuck < normal && Math.min(friend, stuck) > 0);
+  // Generous trades raise goodwill, stingy ones lower it.
+  g.debt = null; g.goodwill = {}; g.players[0].cash = 5000;
+  const deal = cash => { DD.apply(g, 0, { t: 'offer', to: 1, give: { cash }, get: { res: { food: 1 } } }); DD.apply(g, 1, { t: 'answer', id: g.trade.id, yes: true }); return DD.feels(g, 1, 0); };
+  const up = deal(800); assert.ok(up > 0); assert.ok(deal(0) < up);
+});
+
+test('bots only offer deals that profit both sides', () => {
+  let n = 0;
+  for (let i = 0; i < 40; i++) {
+    seed = i * 977 + 5; const g = game(4);
+    while (g.winner === null && g.round < 30) {
+      const s = DD.waitingFor(g), a = Bot.decide(g, s, rand);
+      if (a.t === 'offer') {
+        n++; assert.ok((g.offers || 0) < 3 || g.debt, 'too many offers');
+        const c = JSON.parse(JSON.stringify(g)); c.goodwill = {}; DD.apply(c, s, a);
+        assert.strictEqual(Bot.decide(c, a.to, rand).yes, true, 'the other side should want it');
+      }
+      assert.strictEqual(DD.apply(g, s, a), null);
+    }
+  }
+  assert.ok(n > 200);
 });
 
 [2, 3, 4].forEach(n => test('computer players finish their games with ' + n, () => {
@@ -315,6 +369,7 @@ test('each character wins about a quarter of four-player bot games', () => {
       let a;
       if (g.pending) a = { t: 'choose', id: g.pending.id, v: pick(g.pending.options).v };
       else if (g.trade) a = { t: 'answer', id: g.trade.id, yes: rand() < 0.5 };
+      else if (g.debt) a = { t: DD.canPay(g) ? 'pay' : 'home' };
       else if (g.stage === 'roll') a = rand() < 0.1
         ? { t: 'offer', to: intruder, give: { cash: Math.min(p.cash, 100) }, get: { res: { [pick(RES)]: 1 } } } : { t: 'roll' };
       else {
