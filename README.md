@@ -35,11 +35,11 @@ Bank prices swing hard between seasons, from 200k to 800k. Cloth, oxygen, faith 
 | Cham Teacher starts with | 2 Docs, 2 Gold, 1 Faith | 2 Docs, 2 Food, 1 Faith |
 | Shrimp Farmer's Filter System | 3 Oxygen, 3 Gold, 2 Wood | 3 Oxygen, 3 Gold, 2 Food |
 
-Win rates in 1,000 four-player bot games: Weaver 27%, Shrimp Farmer 24%, Fish Farmer 25%, Cham Teacher 24%. The order of the spaces matters most: a good space helps whoever's home is just behind it. Check the win rates again after moving any.
+Win rates in 1,000 four-player bot games: Weaver 27%, Shrimp Farmer 27%, Fish Farmer 22%, Cham Teacher 24%. The order of the spaces matters most: a good space helps whoever's home is just behind it. Check the win rates again after moving any.
 
 ### Bots
 
-Bots offer deals that profit both sides, starting from today's bank price. They keep a goodwill score for each player: fair and generous deals raise it, stingy deals and stealing lower it. They take a small loss for someone they like, or for someone who can't pay a space. They never make a trade that hands someone the win.
+Bots offer deals that profit both sides, starting from today's bank price. They keep a goodwill score for each player: generous deals raise it, stingy deals and stealing lower it. They take a small loss for someone they like, which uses up that goodwill, or to give someone exactly what they need to pay a debt. They never make a trade that hands someone the win.
 
 ## Where the rules needed a decision
 

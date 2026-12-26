@@ -150,14 +150,16 @@
   const ready = p => RES.every(r => p.res[r] >= need(p, r));
   const winsWith = (before, p) => ready(p) && !ready(before);
 
-  // Bots take any deal that profits them, and a small loss for someone they like or someone in trouble.
+  // Bots take any deal that profits them. They take a small loss for someone they like, which uses up that
+  // goodwill, or to give someone in debt exactly what they need to pay.
   function wantsTrade(g, seat) {
     const t = g.trade, me = g.players[seat], from = g.players[t.from], value = today(g);
     const mine = after(me, t.give, t.get), theirs = after(from, t.get, t.give);
     if (mine.cash < 0 || RES.some(r => mine.res[r] < 0)) return false;
     if (winsWith(from, theirs)) return false; // would hand them the win
-    const mood = DD.feels(g, seat, t.from), stuck = g.debt && g.debt.seat === t.from && !DD.canPay(g);
-    const favour = typical * (0.03 + 0.08 * mood + (stuck && mood > -1 ? 0.3 : 0));
+    const mood = DD.feels(g, seat, t.from), d = g.debt;
+    const rescue = d && d.seat === t.from && !DD.canPay(g) && mood > -1 && (d.cash ? theirs.cash >= d.cash && theirs.cash - d.cash < 50 : d.res.some(r => theirs.res[r] > 0));
+    const favour = typical * (0.08 * mood + (rescue ? 0.3 : 0));
     return position(g, mine, value) - position(g, me, value) > -favour;
   }
 

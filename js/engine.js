@@ -83,8 +83,8 @@
     log(g, p.name + ' pays ' + one(r) + (reward ? ' and gets ' + Object.keys(reward).map(one).join(' and ') : '') + '.', reward ? 'good' : 'bad');
   }
 
-  /* How player a feels about player b, from -2 to 2. Fair and generous trades raise it, theft lowers it.
-     Only bots act on it. */
+  /* How player a feels about player b, from -2 to 2. Generous trades raise it, stingy ones and theft lower it.
+     It moves by exactly what a trade gave or took at bank prices, so nobody can earn it for free. Only bots act on it. */
   const feels = (g, a, b) => (g.goodwill && g.goodwill[a + '>' + b]) || 0;
   function feel(g, a, b, by) {
     g.goodwill = g.goodwill || {};
@@ -435,9 +435,9 @@
         if (!covers(from, t.give)) { g.trade = null; log(g, from.name + ' can no longer cover the trade.'); return null; }
         // Each side remembers how the other treated them, at today's bank prices. Helping someone in debt counts extra.
         const edge = (marketValue(g, t.give) - marketValue(g, t.get)) / 400, wasStuck = g.debt && !canPay(g);
-        feel(g, seat, t.from, edge + 0.1); feel(g, t.from, seat, 0.1 - edge);
+        feel(g, seat, t.from, edge); feel(g, t.from, seat, -edge);
         moveBundle(from, me, t.give); moveBundle(me, from, t.get);
-        if (wasStuck && canPay(g)) feel(g, t.from, seat, 0.5);
+        if (wasStuck && canPay(g)) feel(g, t.from, seat, 0.25);
         g.asked = (g.asked || []).filter(s => s !== seat);
         log(g, from.name + ' and ' + me.name + ' trade: ' + describe(t.give) + ' for ' + describe(t.get) + '.', 'trade');
       } else {

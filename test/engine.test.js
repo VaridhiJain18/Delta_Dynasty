@@ -297,6 +297,17 @@ test('bots show goodwill, but only so much', () => {
   const up = deal(800); assert.ok(up > 0); assert.ok(deal(0) < up);
 });
 
+// A person may make any number of offers, so small favours must not add up.
+test('nobody can drain a bot with small requests', () => {
+  const beg = (g, what) => { let n = 0; [40, 20, 10, 5, 1].forEach(c => { for (let i = 0; i < 300; i++) { DD.apply(g, 0, { t: 'offer', to: 1, give: {}, get: what || { cash: c } }); const a = Bot.decide(g, 1, rand); DD.apply(g, 1, a); if (!a.yes) break; n++; } }); return n; };
+  const fresh = () => { const g = game(); g.stage = 'act'; g.players[0].pos = at('Bridge Toll'); set(g.players[0], {}); return g; };
+  let g = fresh(); assert.strictEqual(beg(g), 0); assert.strictEqual(g.players[1].cash, 1500);
+  g = fresh(); DD.apply(g, 0, { t: 'offer', to: 1, give: { cash: 300 }, get: {} }); DD.apply(g, 1, { t: 'answer', id: g.trade.id, yes: true });
+  beg(g); assert.ok(g.players[1].cash >= 1500, 'took back more than was given: ' + g.players[1].cash);
+  g = fresh(); g.debt = { seat: 0, res: ['wood', 'food'] }; assert.strictEqual(beg(g), 0, 'cash does not settle this');
+  g = fresh(); g.debt = { seat: 0, cash: 200, to: 2 }; g.players[0].cash = 100; beg(g); assert.ok(g.players[1].cash >= 1300, 'helps with rent once: ' + g.players[1].cash);
+});
+
 test('bots only offer deals that profit both sides', () => {
   let n = 0;
   for (let i = 0; i < 40; i++) {
