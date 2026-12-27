@@ -162,13 +162,13 @@
 
   // What a space does, in pictures: minus is paid, plus is gained.
   function tileIcons(s) {
-    const g = x => '<span class="glyph">' + x + '</span>', t = x => '<span class="sign">' + x + '</span>';
+    const g = x => '<span class="glyph">' + x + '</span>', t = (x, c) => '<span class="sign ' + (c || '') + '">' + x + '</span>';
     let h;
     if (s.type === 'market') h = g(GLYPH.market);
-    else if (s.trade) h = (s.type === 'home' ? '<span class="glyph owner">' + PAWN[s.char] + '</span>' : '') + '<span class="pair">' + chip(s.trade[0]) + t('\u21C4') + chip(s.trade[1]) + '</span>';
-    else if (s.type === 'lose') h = t('\u2212') + chip(s.res) + (s.reward ? t('\u2192') + Object.keys(s.reward).map(chip).join('') : s.alt === 'skip' ? t('or skip') : s.alt ? t('or') + chip(s.alt) : '');
-    else if (s.type === 'gain') h = t('+') + chip(s.res);
-    else if (s.type === 'festive') h = t('\u2212') + chip('faith') + t('\u2192 any 2');
+    else if (s.trade) h = '<span class="pair">' + chip(s.trade[0]) + t('\u21C4', 'first') + chip(s.trade[1]) + '</span>';
+    else if (s.type === 'lose') h = t('\u2212', s.reward ? 'word' : 'first') + chip(s.res) + (s.reward ? t('\u2192') + Object.keys(s.reward).map(chip).join('') : s.alt === 'skip' ? t('or skip', 'word') : s.alt ? t('or', 'word') + chip(s.alt) : '');
+    else if (s.type === 'gain') h = t('+', 'first') + chip(s.res);
+    else if (s.type === 'festive') h = t('\u2212', 'word') + chip('faith') + t('\u2192') + t('any 2', 'any');
     else if (s.type === 'insurance') h = g(GLYPH.insurance) + '<span class="pair">' + t('\u2212') + chip('gold') + '</span>';
     else if (s.type === 'temple') h = g(GLYPH.temple) + '<span class="pair">' + t('\u00B1') + chip('faith') + '</span>';
     else h = g(GLYPH[s.type] || '');
@@ -223,8 +223,11 @@
       }, 190);
     }
     if (m) lastMoveId = m.id;
-    document.querySelectorAll('.pawn').forEach(el => { if (!g.players[+el.id.slice(4)]) { delete shown[+el.id.slice(4)]; el.remove(); } else el.classList.toggle('active', +el.id.slice(4) === g.turn); });
-    g.players.forEach(p => { if (!walk || p.seat !== walker) placePawn(p, p.pos); });
+    document.querySelectorAll('.pawn').forEach(el => { const p = g.players[+el.id.slice(4)]; if (!p || !el.classList.contains(p.char)) { delete shown[+el.id.slice(4)]; el.remove(); } });
+    g.players.forEach(p => {
+      if (!walk || p.seat !== walker || !$('pawn' + p.seat)) placePawn(p, p.pos);
+      $('pawn' + p.seat).classList.toggle('active', p.seat === g.turn);
+    });
   }
 
   /* ---------- game screen ---------- */
