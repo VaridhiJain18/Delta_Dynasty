@@ -47,8 +47,9 @@
     const botToMove = () => {
       const g = room.game;
       if (!g || g.winner !== null) return -1;
-      const seat = DD.waitingFor(g), p = room.players.find(q => q.char === g.players[seat].char);
-      return p && p.bot ? seat : -1;
+      const isBot = seat => { const p = room.players.find(q => q.char === g.players[seat].char); return !!p && p.bot; };
+      const seat = DD.asked(g).find(isBot); // everyone may answer an open offer at once
+      return seat !== undefined ? seat : isBot(DD.waitingFor(g)) ? DD.waitingFor(g) : -1;
     };
     function planBot() {
       if (botDue || botToMove() < 0) return;

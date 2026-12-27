@@ -66,7 +66,7 @@ Bots offer deals that profit both sides, starting from today's bank price. They 
 | Markets | The bank buys and sells all seven resources |
 | Surplus and Religious Blessing (card) | Dealt in turn order from the player who drew the card, until the bank runs out |
 | Bank limits | 3 trades per turn, 1 resource each. The bank buys from you at 100k below the listed price. In one turn you can swap or sell to the bank, not both. |
-| Bank trades and milestones | Only after rolling. Player trades work any time in your turn. |
+| Bank trades and milestones | Only after rolling. Player trades work any time in your turn, with one player or as an open offer to everyone. While an open offer is out, the bank, swaps and milestones wait. |
 | Money | In thousands of VND, like the price tables: 1,500k to start, 200k rent |
 | Salary | 200k VND for passing or landing on your Home Zone |
 | Where milestones can be completed | Your own Home Zone, the four Named Zones, or any Action space |

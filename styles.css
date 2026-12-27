@@ -150,6 +150,7 @@ body:has(#game:not([hidden])) { background: #eef3f0; }
 #move .opts { gap: 10px; }
 .where { font-size: .95rem; }
 .deal2 { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; background: #fff; color: #000; border: var(--line); border-radius: 8px; padding: 10px; }
+.replies { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: center; justify-items: start; }
 .swapbox { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .goals { display: grid; gap: 10px; }
@@ -172,6 +173,7 @@ body:has(#game:not([hidden])) { background: #eef3f0; }
 .picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 12px 10px; }
 .picks > div { display: grid; gap: 4px; justify-items: center; } .picks .rc { width: 100%; max-width: 66px; }
 .picks .rc:not(.picked):not(.none) { opacity: .8; } .picks .rc .n { background: #555; } .picks .rc.picked .n { background: #ff7a00; color: #000; }
+.picks .rc.none { opacity: .45; cursor: not-allowed; }
 .less { padding: 2px 0 0; width: 100%; max-width: 66px; line-height: 1.2; border-radius: 6px; }
 
 @media (max-width: 900px) {

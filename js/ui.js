@@ -308,7 +308,7 @@
     $('chat').scrollTop = $('chat').scrollHeight;
     $('gameCode').textContent = view.local ? '' : 'Room ' + view.code;
     if (me !== g.turn || covered || g.pending || g.winner !== null) $('trade').close();
-    document.title = (!view.local && g.winner === null && DD.waitingFor(g) === mySeat() ? '\u25CF Your move \u2013 ' : '') + 'Delta Dynasty';
+    document.title = (!view.local && g.winner === null && (DD.waitingFor(g) === mySeat() || DD.asked(g).includes(mySeat())) ? '\u25CF Your move \u2013 ' : '') + 'Delta Dynasty';
   }
 
   function renderHand(g, me) {
@@ -371,13 +371,14 @@
       } else h += '<div class="opts">' + d.options.map(o => btn(o.res ? face(o.res) : esc(o.label), { t: 'choose', id: d.id, v: o.v }, o.res ? 'rc r-' + o.res : '')).join('') + '</div>';
     } else if (d) {
       h = '<h2>' + esc(w.name) + ' is choosing\u2026</h2>';
-    } else if (g.trade && g.trade.to === me) {
-      const t = g.trade;
-      h = '<h2>' + esc(g.players[t.from].name) + ' offers ' + (myName === 'You' ? 'you' : myName) + ' a trade</h2>' + proxy + '<div class="deal2"><span>You get</span>' + lot(t.give) + '<span>You give</span>' + lot(t.get) + '</div>' + (DD.covers(g.players[me], t.get) ? '' : '<p>You don\u2019t have enough for this.</p>') +
-        '<div class="opts">' + (DD.covers(g.players[me], t.get) ? btn('Accept', { t: 'answer', id: t.id, yes: true }) : '') + btn('Decline', { t: 'answer', id: t.id, yes: false }, 'quiet') + '</div>';
+    } else if (DD.asked(g).includes(me)) {
+      const t = g.trade, can = DD.covers(g.players[me], t.get);
+      h = '<h2>' + esc(g.players[t.from].name) + ' offers ' + (t.open ? 'everyone' : myName === 'You' ? 'you' : myName) + ' a trade</h2>' + proxy + '<div class="deal2"><span>You get</span>' + lot(t.give) + '<span>You give</span>' + lot(t.get) + '</div>' + (!can ? '<p>You don\u2019t have enough for this.</p>' : t.open ? '<p>If several players accept, ' + esc(g.players[t.from].name) + ' picks one.</p>' : '') +
+        '<div class="opts">' + (can ? btn('Accept', { t: 'answer', id: t.id, yes: true }) : '<button disabled>Accept</button>') + btn('Decline', { t: 'answer', id: t.id, yes: false }, 'quiet') + '</div>';
     } else if (g.turn === me) {
       h = '<h2>' + (myName === 'You' ? 'Your turn' : myName + '\u2019s turn') + '</h2>' + proxy + where();
-      if (g.trade) h += '<p>Offer sent to ' + esc(g.players[g.trade.to].name) + '. You give ' + lot(g.trade.give) + ' for ' + lot(g.trade.get) + '</p>' + btn('Cancel offer', { t: 'cancel' }, 'quiet');
+      if (g.trade && g.trade.open) h += '<p>Open offer: you give ' + lot(g.trade.give) + ' for ' + lot(g.trade.get) + '</p><div class="replies">' + replies(g, me, btn) + '</div><div class="opts">' + btn('Cancel offer', { t: 'cancel' }, 'quiet') + '</div>';
+      else if (g.trade) h += '<p>Offer sent to ' + esc(g.players[g.trade.to].name) + '. You give ' + lot(g.trade.give) + ' for ' + lot(g.trade.get) + '</p>' + btn('Cancel offer', { t: 'cancel' }, 'quiet');
       h += '<div class="opts">';
       if (g.debt) {
         const canPay = DD.canPay(g);
@@ -397,9 +398,15 @@
       if (g.stage === 'act' && DD.atClaimSpot(cur) && !g.debt && !DD.claimable(g).length) h += '<p>Milestones can be completed here once you have the resources.</p>';
     } else {
       h = '<h2>' + esc(cur.name) + '\u2019s turn</h2>' + where() + (g.debt ? '<p>' + esc(cur.name) + ' owes ' + esc(DD.owed(g.debt)) + '.</p>' : '') +
-        (g.trade ? '<p>' + esc(cur.name) + ' offers ' + esc(w.name) + ' ' + lot(g.trade.give) + ' for ' + lot(g.trade.get) + '</p>' : '');
+        (g.trade ? '<p>' + esc(cur.name) + ' offers ' + (g.trade.open ? 'everyone' : esc(w.name)) + ' ' + lot(g.trade.give) + ' for ' + lot(g.trade.get) + '</p>' + (g.trade.open ? '<div class="replies">' + replies(g, me) + '</div>' : '') : '');
     }
     box.innerHTML = h;
+  }
+  // Who has answered an open offer. The sender gets a button for each player who would take it.
+  function replies(g, me, btn) {
+    const t = g.trade;
+    return g.players.filter(p => p.seat !== t.from).map(p => '<span>' + esc(p.name) + (p.seat === me ? ' (you)' : '') + '</span>' +
+      (t.yes.includes(p.seat) ? (btn ? btn('Trade with ' + esc(p.name), { t: 'pick', id: t.id, to: p.seat }, 'claim small') : '<b>Would take it</b>') : '<span>' + (t.open.includes(p.seat) ? 'Deciding\u2026' : 'No thanks') + '</span>')).join('');
   }
 
   function renderBank(g, me) {
@@ -431,7 +438,7 @@
   let deal = null; // {give, get}, each {cash, res}
   function openTrade() {
     const g = view.game, me = g.players[g.turn];
-    $('tradeTo').innerHTML = g.players.filter(p => p !== me).map(p => '<option value="' + p.seat + '">' + esc(p.name) + '</option>').join('');
+    $('tradeTo').innerHTML = (g.players.length > 2 ? '<option value="all">Everyone (open offer)</option>' : '') + g.players.filter(p => p !== me).map(p => '<option value="' + p.seat + '">' + esc(p.name) + '</option>').join('');
     deal = { give: { cash: 0, res: {} }, get: { cash: 0, res: {} } };
     ['give', 'get'].forEach(id => {
       $(id).innerHTML = '<label class="cashrow">Cash <input type="number" inputmode="numeric" min="0" step="10" value="0" data-cash="' + id + '"> k VND</label><div class="picks">' +
@@ -442,18 +449,22 @@
     $('trade').showModal();
   }
   // Your side is limited to your hand. Theirs is limited only to cards nobody can see, since you don't know who has them.
+  // Cards in someone else's Seed Bank count as possible, because greying them out would give the secret away.
   function tradeLimit(id, r) {
     const g = view.game, p = g.players[g.turn];
-    return id === 'give' ? p.res[r] : Math.max(0, g.supply[r] - DD.stock(g, r) - p.res[r]);
+    return id === 'give' ? p.res[r] : Math.max(0, g.supply[r] - DD.stock(g, r) - p.res[r] - (p.seed === r ? 1 : 0));
   }
   function drawTrade() {
-    $('getTitle').textContent = 'You ask ' + view.game.players[+$('tradeTo').value].name + ' for';
+    const to = $('tradeTo').value;
+    $('getTitle').textContent = 'You ask ' + (to === 'all' ? 'everyone' : view.game.players[+to].name) + ' for';
+    $('openNote').hidden = to !== 'all';
     $('giveCash').textContent = 'You have ' + vnd(view.game.players[view.game.turn].cash) + '.';
     ['give', 'get'].forEach(id => $(id).querySelectorAll('[data-add]').forEach(b => {
       const r = b.dataset.add, n = deal[id].res[r] || 0, max = tradeLimit(id, r), less = b.parentNode.querySelector('.less');
       b.querySelector('.n').textContent = n;
       b.disabled = n >= max; b.classList.toggle('none', !max); b.classList.toggle('picked', n > 0);
       less.disabled = !n;
+      b.title = max ? '' : id === 'give' ? 'You have none' : 'No other player has any';
     }));
   }
   $('trade').addEventListener('click', e => {
@@ -469,7 +480,8 @@
   $('tradeCancel').onclick = () => $('trade').close();
   $('tradeForm').onsubmit = e => {
     e.preventDefault();
-    act({ t: 'offer', to: +$('tradeTo').value, give: deal.give, get: deal.get });
+    const to = $('tradeTo').value;
+    act({ t: 'offer', to: to === 'all' ? to : +to, give: deal.give, get: deal.get });
     $('trade').close();
   };
 

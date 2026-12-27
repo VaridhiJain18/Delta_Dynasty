@@ -405,7 +405,8 @@
   const price = (g, r) => SEASONS[g.season.idx].prices[r];
   const sellPrice = (g, r) => price(g, r) - RULES.bankFee;
   const tradesLeft = g => Math.max(0, RULES.bankTrades - (g.trades || 0));
-  const free = g => g.winner === null && !g.pending;
+  // While an open offer is out, the bank and milestones wait, so nobody can say yes to one situation and get another.
+  const free = g => g.winner === null && !g.pending && !(g.trade && g.trade.open);
   function bankList(g) {
     if (!free(g) || g.stage !== 'act' || g.blockedRound === g.round || !tradesLeft(g)) return [];
     return SPACES[cur(g).pos].trade || [];
@@ -442,6 +443,32 @@
     Object.keys(x.res).forEach(r => { a.res[r] -= x.res[r]; b.res[r] += x.res[r]; });
   }
 
+  // Player `me` takes trade t, which its sender has already committed to.
+  function strike(g, t, me) {
+    const from = g.players[t.from];
+    g.trade = null;
+    if (!covers(from, t.give) || !covers(me, t.get)) return log(g, 'That trade can no longer be covered.');
+    // Each side remembers how the other treated them, at today's bank prices. Helping someone in debt counts extra.
+    const edge = (marketValue(g, t.give) - marketValue(g, t.get)) / 400, wasStuck = g.debt && !canPay(g);
+    feel(g, me.seat, t.from, edge); feel(g, t.from, me.seat, -edge);
+    moveBundle(from, me, t.give); moveBundle(me, from, t.get);
+    if (wasStuck && canPay(g)) feel(g, t.from, me.seat, 0.25);
+    g.asked = (g.asked || []).filter(s => s !== me.seat);
+    log(g, from.name + ' and ' + me.name + ' trade: ' + describe(t.give) + ' for ' + describe(t.get) + '.', 'trade');
+  }
+  // The seats that still have to answer the current offer.
+  const asked = g => (g.pending || !g.trade ? [] : g.trade.open || [g.trade.to]);
+  /* An open offer goes to everyone: t.open lists who has not answered and t.yes who would take it. The sender picks
+     from those at any time. Once all have answered, a single taker gets it, and with none the offer ends.
+     t.to is the seat the game waits for: the next to answer, then the sender. */
+  function settleOpen(g, t) {
+    if (t.open.length) { t.to = t.open[0]; return; }
+    if (t.yes.length === 1) return strike(g, t, g.players[t.yes[0]]);
+    if (t.yes.length) { t.to = t.from; return; }
+    g.trade = null;
+    log(g, 'Nobody takes ' + g.players[t.from].name + '\u2019s offer.');
+  }
+
   /* ---------- the only way to change a game: returns an error string, or null ---------- */
   function apply(g, seat, a) {
     if (!a || typeof a !== 'object') return 'Unknown action.';
@@ -461,23 +488,19 @@
     if (a.t === 'answer') {
       const t = g.trade;
       if (!t || t.id !== a.id) return 'That offer is no longer open.';
-      if (t.to !== seat) return 'That offer is not for you.';
+      if (!asked(g).includes(seat)) return t.yes && seat !== t.from ? 'You already answered.' : 'That offer is not for you.';
       const from = g.players[t.from];
       if (a.yes) {
         if (!covers(me, t.get)) return 'You cannot cover that trade.';
-        if (!covers(from, t.give)) { g.trade = null; log(g, from.name + ' can no longer cover the trade.'); return null; }
-        // Each side remembers how the other treated them, at today's bank prices. Helping someone in debt counts extra.
-        const edge = (marketValue(g, t.give) - marketValue(g, t.get)) / 400, wasStuck = g.debt && !canPay(g);
-        feel(g, seat, t.from, edge); feel(g, t.from, seat, -edge);
-        moveBundle(from, me, t.give); moveBundle(me, from, t.get);
-        if (wasStuck && canPay(g)) feel(g, t.from, seat, 0.25);
-        g.asked = (g.asked || []).filter(s => s !== seat);
-        log(g, from.name + ' and ' + me.name + ' trade: ' + describe(t.give) + ' for ' + describe(t.get) + '.', 'trade');
+        if (!t.open) { strike(g, t, me); return null; }
+        t.yes.push(seat);
+        log(g, me.name + ' would take ' + from.name + '\u2019s offer.');
       } else {
         log(g, me.name + ' declines ' + from.name + '\u2019s offer.');
         g.refused = g.refused || {}; g.refused[t.from + '>' + seat] = g.round; // bots wait before asking again
+        if (!t.open) g.trade = null;
       }
-      g.trade = null;
+      if (t.open) { t.open = t.open.filter(s => s !== seat); settleOpen(g, t); }
       return null;
     }
 
@@ -532,14 +555,27 @@
         return null;
       }
       case 'offer': {
-        const to = g.players[a.to], give = cleanBundle(a.give), get = cleanBundle(a.get);
-        if (!to || to === me) return 'Pick another player.';
+        const all = a.to === 'all', to = all ? null : g.players[a.to], give = cleanBundle(a.give), get = cleanBundle(a.get);
+        if (!all && (!to || to === me)) return 'Pick another player.';
         if (!give || !get) return 'That offer is not valid.';
         if (give.empty && get.empty) return 'The offer is empty.';
         if (!covers(me, give)) return 'You do not have that much to give.';
+        if (all) {
+          const open = afterYou(g, me).slice(1).map(q => q.seat);
+          g.trade = { id: g.nextId++, from: seat, to: open[0], open, yes: [], give, get };
+          log(g, me.name + ' offers everyone ' + describe(give) + ' for ' + describe(get) + '.', 'trade');
+          return null;
+        }
         g.offers = (g.offers || 0) + 1; g.asked = (g.asked || []).concat(a.to); // this turn; bots use both to avoid nagging
         g.trade = { id: g.nextId++, from: seat, to: a.to, give, get };
         log(g, me.name + ' offers ' + to.name + ' ' + describe(give) + ' for ' + describe(get) + '.', 'trade');
+        return null;
+      }
+      case 'pick': {
+        const t = g.trade;
+        if (!t || !t.open || t.id !== a.id) return 'That offer is no longer open.';
+        if (!t.yes.includes(a.to)) return 'That player has not said yes.';
+        strike(g, t, g.players[a.to]);
         return null;
       }
       case 'cancel':
@@ -549,6 +585,7 @@
       case 'pay':
         if (!g.debt) return 'You owe nothing.';
         if (!canPay(g)) return 'You do not have it yet.';
+        g.trade = null;
         payDebt(g, me);
         return null;
       case 'home':
@@ -589,6 +626,6 @@
     return v;
   }
 
-  root.DD = { createGame, apply, bankList, swapList, tradesLeft, sellPrice, claimable, atClaimSpot, price, waitingFor, owed, canPay, feels, describe, covers, stock, viewFor, setRng, land, cardEffects, log };
+  root.DD = { createGame, apply, bankList, swapList, tradesLeft, sellPrice, claimable, atClaimSpot, price, waitingFor, asked, owed, canPay, feels, describe, covers, stock, viewFor, setRng, land, cardEffects, log };
   if (typeof module !== 'undefined') module.exports = root.DD;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -305,6 +305,26 @@ test('player trades', () => {
   assert.ok(a.cash === 1400 && b.cash === 1600 && a.res.oxygen === 2 && b.res.gold === 1 && !g.trade);
 });
 
+test('open offers', () => {
+  const start = () => { const g = game(4); g.stage = 'act'; g.players[0].pos = 7; assert.ok(DD.bankList(g).length); g.players.forEach(p => { p.res.food = 1; }); g.players[0].res.gold = 1; g.players[2].res.food = 0;
+    assert.strictEqual(DD.apply(g, 0, { t: 'offer', to: 'all', give: { cash: 100 }, get: { res: { food: 1 } } }), null); return g; };
+  const say = (g, s, yes) => DD.apply(g, s, { t: 'answer', id: g.trade ? g.trade.id : 0, yes });
+  let g = start(), id = g.trade.id;
+  assert.ok(say(g, 0, true), 'not your own'); assert.ok(say(g, 2, true), 'cannot cover'); assert.ok(DD.asked(g).includes(2));
+  assert.ok(DD.apply(g, 0, { t: 'pick', id, to: 1 }), 'nobody said yes yet');
+  assert.ok(!DD.bankList(g).length && !DD.swapList(g).length && DD.apply(g, 0, { t: 'bank', res: 'food', dir: 'buy' }), 'the bank waits');
+  assert.strictEqual(say(g, 3, true), null, 'any order'); assert.ok(say(g, 3, false), 'only once'); assert.strictEqual(DD.waitingFor(g), 1);
+  assert.ok(DD.apply(g, 1, { t: 'pick', id, to: 3 }), 'only the sender picks');
+  assert.strictEqual(DD.apply(g, 0, { t: 'pick', id, to: 3 }), null, 'no need to wait for the rest');
+  assert.ok(!g.trade && g.players[3].cash === 1600 && g.players[0].cash === 1400 && g.players[0].res.food === 2 && g.players[3].res.food === 0);
+  assert.ok(DD.apply(g, 1, { t: 'answer', id, yes: true }), 'too late');
+  g = start(); say(g, 1, true); say(g, 2, false); say(g, 3, true); assert.ok(g.trade && DD.waitingFor(g) === 0, 'two takers: the sender picks');
+  assert.strictEqual(DD.apply(g, 0, { t: 'cancel' }), null); assert.ok(!g.trade && DD.bankList(g).length);
+  g = start(); say(g, 1, false); say(g, 2, false); say(g, 3, true); assert.ok(!g.trade && g.players[3].cash === 1600, 'a single taker gets it');
+  g = start(); say(g, 1, false); say(g, 2, false); say(g, 3, false); assert.ok(!g.trade && g.players[0].cash === 1500, 'nobody');
+  g = start(); [1, 2, 3].forEach(s => { if (DD.asked(g).includes(s)) assert.strictEqual(DD.apply(g, s, Bot.decide(g, s, rand)), null); });
+});
+
 test('milestones and winning', () => {
   const g = game(), p = g.players[0];
   set(p, { cloth: 6, gold: 6, docs: 2, faith: 2 });
@@ -438,10 +458,11 @@ test('each character wins about a quarter of four-player bot games', () => {
       const intruder = (seat + 1) % n;
       let a;
       if (g.pending) a = { t: 'choose', id: g.pending.id, v: pick(g.pending.options).v };
+      else if (g.trade && g.trade.from === seat) a = rand() < 0.2 ? { t: 'cancel' } : { t: 'pick', id: g.trade.id, to: pick(g.trade.yes) };
       else if (g.trade) a = { t: 'answer', id: g.trade.id, yes: rand() < 0.5 };
       else if (g.debt) a = { t: DD.canPay(g) ? 'pay' : 'home' };
       else if (g.stage === 'roll') a = rand() < 0.1
-        ? { t: 'offer', to: intruder, give: { cash: Math.min(p.cash, 100) }, get: { res: { [pick(RES)]: 1 } } } : { t: 'roll' };
+        ? { t: 'offer', to: rand() < 0.5 ? 'all' : intruder, give: { cash: Math.min(p.cash, 100) }, get: { res: { [pick(RES)]: 1 } } } : { t: 'roll' };
       else {
         const c = DD.claimable(g), need = {};
         D.CHARACTERS[p.char].milestones.forEach((m, k) => { if (!p.done[k]) RES.forEach(r => { need[r] = (need[r] || 0) + (m.cost[r] || 0); }); });
@@ -450,7 +471,7 @@ test('each character wins about a quarter of four-player bot games', () => {
         a = c.length ? { t: 'claim', i: c[0] } : buy.length ? { t: 'bank', res: pick(buy), dir: 'buy' }
           : sell.length ? { t: 'bank', res: pick(sell), dir: 'sell' } : { t: 'end' };
       }
-      if (steps % 50 === 0) assert.ok(DD.apply(g, intruder, a), 'an off-turn action was accepted');
+      if (steps % 50 === 0 && !DD.asked(g).includes(intruder)) assert.ok(DD.apply(g, intruder, a), 'an off-turn action was accepted');
       const e = DD.apply(g, seat, a);
       if (e && a.t === 'answer') { DD.apply(g, seat, { t: 'answer', id: a.id, yes: false }); } else assert.strictEqual(e, null, e);
       g.players.forEach(q => { assert.ok(q.cash >= 0 && RES.every(r => Number.isInteger(q.res[r]) && q.res[r] >= 0), 'negative'); });

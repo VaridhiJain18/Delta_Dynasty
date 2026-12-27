@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@400;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=6">
+<link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -86,7 +86,8 @@
   <form id="tradeForm">
     <h2>Offer a trade</h2>
     <label>With <select id="tradeTo"></select></label>
-    <div class="cols"><fieldset><legend>You give</legend><p id="giveCash" class="note"></p><div id="give"></div></fieldset><fieldset><legend id="getTitle">You ask for</legend><p class="note">You can&rsquo;t see their cards, so they may not have it.</p><div id="get"></div></fieldset></div>
+    <p id="openNote" class="note">Everyone can say yes or no. If more than one says yes, you pick who to trade with.</p>
+    <div class="cols"><fieldset><legend>You give</legend><p id="giveCash" class="note"></p><div id="give"></div></fieldset><fieldset><legend id="getTitle">You ask for</legend><p class="note">You can&rsquo;t see their cards, so they may not have it. Greyed-out cards are ones no other player has.</p><div id="get"></div></fieldset></div>
     <div class="opts"><button>Send offer</button><button type="button" class="quiet" id="tradeCancel">Cancel</button></div>
   </form>
 </dialog>
@@ -95,7 +96,7 @@
   <h2>How to play</h2>
   <p>Complete both milestones on your character card before anyone else.</p>
   <h3>Your turn</h3>
-  <p>Roll, move clockwise, and resolve the space you land on. You can trade with other players at any time during your turn. Then end your turn. Play passes Weaver, Shrimp Farmer, Fish Farmer, Cham Teacher.</p>
+  <p>Roll, move clockwise, and resolve the space you land on. You can trade with other players at any time during your turn, one at a time or with an open offer to everyone. Then end your turn. Play passes Weaver, Shrimp Farmer, Fish Farmer, Cham Teacher.</p>
   <h3>Money</h3>
   <p id="ruleNumbers"></p>
   <p>Landing on your own Home Zone also gives 1 of your bonus resource. Landing on another player&rsquo;s Home Zone costs you rent.</p>
@@ -106,6 +107,8 @@
   <h3>Cards and secrets</h3>
   <p id="supplyRule"></p>
   <p>Only you can see your cards and cash. Everyone can see what the bank has left, so you can work out how many of each card are in other players&rsquo; hands, but not whose. When a card is stolen or gifted, only the two players involved see which one it was. If you can&rsquo;t pay rent, everyone sees how much cash you have, so they can decide whether to help. Hands are shown when someone wins.</p>
+  <h3>Open offers</h3>
+  <p>An open offer goes to every player at once, and each says yes or no. You can trade with anyone who said yes, without waiting for the rest. If everyone has answered and only one said yes, the trade happens by itself. The bank, swaps and milestones wait until you trade or cancel.</p>
   <h3>Bots</h3>
   <p>Bots can&rsquo;t see your cards or cash either. Bots accept deals that profit them, and make offers that help both sides. They remember how you treat them: generous deals and help earn small favours later, and stingy deals and stealing do the opposite. They go easier on you when you need something to pay what you owe.</p>
   <h3>Milestones</h3>
@@ -122,11 +125,11 @@
 <div id="toast" role="alert" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.18.1/dist/mqtt.min.js" integrity="sha384-gf4djWDygxMaQPbjYqXMQ5debULwSwvKASjpxbwePfeJXOWp/h4naSWT4LEX5FwM" crossorigin="anonymous"></script>
-<script src="js/data.js?v=6"></script>
-<script src="js/engine.js?v=6"></script>
-<script src="js/bot.js?v=6"></script>
-<script src="js/net.js?v=6"></script>
-<script src="js/room.js?v=6"></script>
-<script src="js/ui.js?v=6"></script>
+<script src="js/data.js?v=7"></script>
+<script src="js/engine.js?v=7"></script>
+<script src="js/bot.js?v=7"></script>
+<script src="js/net.js?v=7"></script>
+<script src="js/room.js?v=7"></script>
+<script src="js/ui.js?v=7"></script>
 </body>
 </html>
