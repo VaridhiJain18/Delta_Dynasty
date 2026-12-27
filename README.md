@@ -12,7 +12,7 @@ If someone refreshes, they keep their seat. If they close the tab, they can open
 
 ## Status
 
-The printed game, with bots added, bank rules reworked so nobody can make endless money, and a few spaces moved so all four characters have about the same chance.
+The printed game, with bots added, bank rules reworked so nobody can make endless money, and a few spaces moved so all four characters have about the same chance. Resources are cards in limited supply, and hands are secret.
 
 Bank prices swing hard between seasons, from 200k to 800k. Cloth, oxygen, faith and wood take the same four prices in a different order, and each is cheapest in its own character's season. Prices are in [js/data.js](js/data.js) under `SEASONS`.
 
@@ -31,13 +31,30 @@ Bank prices swing hard between seasons, from 200k to 800k. Cloth, oxygen, faith 
 
 | Character | Printed | Now |
 |---|---|---|
-| Fish Farmer starts with | 3 Food, 1 Doc, 1 Wood | 3 Gold, 2 Wood |
+| Fish Farmer starts with | 3 Food, 1 Doc, 1 Wood | 3 Gold, 1 Wood, 1 Doc |
 | Cham Teacher starts with | 2 Docs, 2 Gold, 1 Faith | 2 Docs, 2 Food, 1 Faith |
+| Shrimp Farmer starts with | 2 Oxygen, 2 Food, 1 Wood | 1 Oxygen, 2 Food, 2 Wood |
 | Shrimp Farmer's Filter System | 3 Oxygen, 3 Gold, 2 Wood | 3 Oxygen, 3 Gold, 2 Food |
 
-Win rates in 1,000 four-player bot games: Weaver 27%, Shrimp Farmer 27%, Fish Farmer 22%, Cham Teacher 24%. The order of the spaces matters most: a good space helps whoever's home is just behind it. Check the win rates again after moving any.
+Win rates in 1,080 four-player bot games: Weaver 26%, Shrimp Farmer 25%, Fish Farmer 21%, Cham Teacher 28%. The order of the spaces matters most: a good space helps whoever's home is just behind it. Check the win rates again after moving any.
+
+### Limited cards and secret hands
+
+| Players | Gold cards | Cards of each other resource |
+|---|---|---|
+| 2 | 8 | 5 |
+| 3 | 10 | 6 |
+| 4 | 13 | 8 |
+
+These are in [js/data.js](js/data.js) under `supply`. Cards that are paid go back to the bank. If a pile is empty, nobody can buy or gain that card, and an effect that gives several gives as many as are left. In four-player bot games at least one pile is empty at the end of 38% of turns. Cash is unlimited.
+
+Players see only their own cards and cash. Everyone sees the bank's stock, so it's possible to work out how many of each card other players hold between them. With 2 players that gives the other hand exactly. Only the two players involved see which card was stolen or gifted.
+
+Each guest's hand is sent locked with a key only their browser has. The host's browser runs the game, so it holds every hand, and someone technical could look there.
 
 ### Bots
+
+Bots don't see other players' cards or cash. They work out what is missing from the bank and guess who has it.
 
 Bots offer deals that profit both sides, starting from today's bank price. They keep a goodwill score for each player: generous deals raise it, stingy deals and stealing lower it. They take a small loss for someone they like, which uses up that goodwill, or to give someone exactly what they need to pay a debt. They never make a trade that hands someone the win.
 
@@ -47,6 +64,7 @@ Bots offer deals that profit both sides, starting from today's bank price. They 
 |---|---|
 | Two-arrow spaces | Once per turn, swap any 1 resource for 1 of the two shown. The bank also buys and sells those two there. |
 | Markets | The bank buys and sells all seven resources |
+| Surplus and Religious Blessing (card) | Dealt in turn order from the player who drew the card, until the bank runs out |
 | Bank limits | 3 trades per turn, 1 resource each. The bank buys from you at 100k below the listed price. In one turn you can swap or sell to the bank, not both. |
 | Bank trades and milestones | Only after rolling. Player trades work any time in your turn. |
 | Money | In thousands of VND, like the price tables: 1,500k to start, 200k rent |
@@ -72,7 +90,7 @@ Plain HTML, CSS and JavaScript with no build step. When you change a script or t
 
 | File | Contents |
 |---|---|
-| `js/data.js` | Prices, amounts, spaces, cards and characters. Rebalance here. |
+| `js/data.js` | Prices, amounts, card supply, spaces, cards and characters. Rebalance here. |
 | `js/engine.js` | The rules |
 | `js/bot.js` | The computer players. Prices, trading and goodwill settings are at the top. |
 | `js/room.js` | Lobby, host and guests |

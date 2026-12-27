@@ -1,5 +1,5 @@
 /* A room: the lobby plus the game. The host's browser is the referee. It holds the real state,
-   checks every request, and sends the result to everyone. Guests only send requests. */
+   checks every request, and sends each player what they may see. Guests only send requests. */
 (function () {
   const CHARS = Object.keys(DDData.CHARACTERS);
   const BOT_MS = 1100, BOT_BANK_MS = 450; // pause before each bot move, and between bank trades
@@ -15,16 +15,31 @@
     let net = null, timer = null, botTimer = null, botDue = 0;
 
     const online = p => room.local || p.bot || p.cid === room.host || Date.now() - (seen[p.cid] || 0) < AWAY_MS;
-    const view = () => ({ code: room.code, rev: room.rev, host: room.host, local: room.local, first: room.first, chat: room.chat,
-      players: room.players.map(p => ({ cid: p.cid, name: p.name, char: p.char, bot: !!p.bot, online: online(p) })),
-      game: room.game && DD.publicView(room.game) });
+    // Everything but the game itself, which depends on who is looking.
+    const table = () => ({ code: room.code, rev: room.rev, host: room.host, local: room.local, first: room.first, chat: room.chat,
+      players: room.players.map(p => ({ cid: p.cid, name: p.name, char: p.char, bot: !!p.bot, online: online(p) })) });
+    const seatOf = p => room.game.players.findIndex(q => q.char === p.char);
+    // The host sees their own hand, plus an absent player's while playing for them. On one device the screen does the hiding.
+    function hostView() {
+      const v = table(), g = room.game;
+      if (!g || room.local) return Object.assign(v, { game: g });
+      const w = DD.waitingFor(g);
+      v.game = DD.viewFor(g, room.players.filter(p => p.cid === room.host || (seatOf(p) === w && !online(p))).map(seatOf));
+      return v;
+    }
+    // One message for the room: the public game, with each guest's own hand locked so only they can read it.
+    function publish() {
+      if (!net) return;
+      const g = room.game, secrets = {};
+      if (g) room.players.forEach(p => { if (!p.bot && p.cid !== room.host) secrets[p.cid] = DD.viewFor(g, [seatOf(p)]); });
+      net.send({ t: 'state', view: Object.assign(table(), { game: g && DD.viewFor(g, []) }) }, secrets);
+    }
 
     function changed() {
       room.rev++;
       if (!room.local) try { localStorage.setItem(SAVE, JSON.stringify(room)); } catch (e) { /* private mode: no resume */ }
-      const v = JSON.parse(JSON.stringify(view()));
-      onView(v);
-      if (net) net.send({ t: 'state', view: v });
+      onView(JSON.parse(JSON.stringify(hostView())));
+      publish();
       planBot();
     }
 
@@ -135,7 +150,7 @@
         seen[m.from] = Date.now();
         if (m.t === 'ping') {
           if (before === false) return changed();
-          if (m.rev !== room.rev) net.send({ t: 'state', view: view() });
+          if (m.rev !== room.rev) publish();
           return;
         }
         if (m.t === 'state' || m.t === 'err') return;
@@ -154,12 +169,20 @@
   }
 
   function createGuest({ me, name, code, onView, onError, onStatus }) {
-    let net = null, rev = -1, hostSeen = 0, status = '';
+    let net = null, rev = -1, hostSeen = 0, asked = 0, status = '';
     const say = s => { if (s !== status) { status = s; onStatus(s); } };
     DDNet.join(code, me, m => {
       if (m.t === 'state') {
         hostSeen = Date.now(); say('ok');
-        if (m.view.rev > rev) { rev = m.view.rev; onView(m.view); }
+        if (m.view.rev <= rev) return;
+        if (m.view.game && m.view.players.some(p => p.cid === me)) {
+          if (!m.mine) { // the host reloaded and has no key for us yet, so send ours
+            if (Date.now() - asked > 2000) { asked = Date.now(); net.send({ t: 'ping', rev }); }
+            return;
+          }
+          m.view.game = m.mine;
+        }
+        rev = m.view.rev; onView(m.view);
       } else if (m.t === 'beat') {
         hostSeen = Date.now(); say('ok');
         if (m.rev !== rev) net.send({ t: 'ping', rev });

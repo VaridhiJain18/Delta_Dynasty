@@ -4,13 +4,18 @@
   const RES = Object.keys(RESOURCES), CHARS = Object.keys(CHARACTERS);
   const PAWN = { weaver: '\u{1F9F6}', shrimp: '\u{1F990}', fish: '\u{1F41F}', teacher: '\u{1F4D6}' };
   const GLYPH = { action: '\u26A0\uFE0F', market: '\u{1F6D2}', skip: '\u{1F37A}', travel: '\u{1F9ED}', seedbank: '\u{1F331}', temple: '\u{1F3B2}', insurance: '\u{1F6E1}\uFE0F' };
-  const DIE = ['', '\u2680', '\u2681', '\u2682', '\u2683', '\u2684', '\u2685'];
+  const PIPS = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
+  const die = n => '<span class="die" role="img" aria-label="Rolled ' + n + '">' + [0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => '<i' + (PIPS[n].includes(i) ? ' class="on"' : '') + '></i>').join('') + '</span>';
 
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const icon = r => '<svg class="ic" role="img" aria-label="' + RESOURCES[r] + '"><use href="#i-' + r + '"/></svg>';
+  // A small card for lists and the board, and the face of a full-size one.
+  const chip = r => '<span class="chip r-' + r + '" title="' + RESOURCES[r] + '">' + icon(r) + '</span>';
+  const face = r => '<span class="art"><svg class="ic" aria-hidden="true"><use href="#i-' + r + '"/></svg></span><b>' + RESOURCES[r] + '</b>';
 
   let room = null, view = null, info = null, busy = 0, lastMoveId = 0;
+  let holder = -1, covered = false; // pass-and-play: whose cards are showing, and whether they are face down
   const shown = {}; // seat -> space where the pawn is drawn
 
   /* Identity lives in this tab, so a refresh keeps your seat and a second tab is a second player. */
@@ -56,7 +61,7 @@
   }
   function leave() {
     if (room) room.close();
-    room = null; view = null; lastMoveId = 0;
+    room = null; view = null; lastMoveId = 0; holder = -1;
     Object.keys(shown).forEach(k => delete shown[k]);
     delete session.code; delete session.role; keep();
     history.replaceState(null, '', location.pathname);
@@ -65,7 +70,7 @@
 
   function onView(v) {
     view = v; busy = 0;
-    if (v.game) renderGame(); else { lastMoveId = 0; Object.keys(shown).forEach(k => delete shown[k]); renderLobby(); }
+    if (v.game) renderGame(); else { lastMoveId = 0; holder = -1; Object.keys(shown).forEach(k => delete shown[k]); renderLobby(); }
   }
 
   /* ---------- home ---------- */
@@ -110,6 +115,7 @@
     if (!list.some(p => !p.bot)) return toast('Enter a name for at least 1 character.');
     if (list.length < 2) return toast('Add a second name or a bot.');
     room = DDRoom.createHost(Object.assign(common(), { local: true }));
+    holder = -1;
     room.setLocalPlayers(list);
     room.send({ t: 'start' });
   };
@@ -136,7 +142,7 @@
     $('start').disabled = view.players.length < 2;
     $('lobbyNote').textContent = !mine ? 'This room is full, so you are watching.' : view.players.length < 2 ? (isHost ? 'Wait for friends to join, or add a bot.' : 'Waiting for more players to join.') : isHost ? '' : 'Waiting for the host to start.';
   }
-  const costs = o => '<span class="costs">' + RES.filter(r => o[r]).map(r => '<span>' + o[r] + icon(r) + '</span>').join('') + '</span>';
+  const costs = o => '<span class="costs">' + RES.filter(r => o[r]).map(r => '<span>' + o[r] + chip(r) + '</span>').join('') + '</span>';
   $('seats').onclick = e => {
     const b = e.target.closest('button');
     if (b) room.send(b.dataset.bot ? { t: 'bot', char: b.dataset.bot } : b.dataset.kick ? { t: 'kick', cid: b.dataset.kick } : { t: 'char', char: b.dataset.char });
@@ -154,16 +160,25 @@
   const middle = i => (TRACKS.slice(0, i).reduce((a, b) => a + b, 0) + TRACKS[i] / 2) / SUM * 100;
   const cell = i => (i < 9 ? [0, i] : i < 16 ? [i - 8, 8] : i < 25 ? [8, 24 - i] : [32 - i, 0]); // [row, col]
 
+  // What a space does, in pictures: minus is paid, plus is gained.
   function tileIcons(s) {
-    if (s.type === 'market' || !(s.trade || s.icons)) return '<span class="glyph">' + (GLYPH[s.type] || '') + '</span>';
-    return '<span class="icons">' + (s.trade ? icon(s.trade[0]) + '<span class="swap">\u21C4</span>' + icon(s.trade[1])
-      : (GLYPH[s.type] ? '<span class="glyph">' + GLYPH[s.type] + '</span>' : '') + s.icons.map(icon).join('')) + '</span>';
+    const g = x => '<span class="glyph">' + x + '</span>', t = x => '<span class="sign">' + x + '</span>';
+    let h;
+    if (s.type === 'market') h = g(GLYPH.market);
+    else if (s.trade) h = (s.type === 'home' ? '<span class="glyph owner">' + PAWN[s.char] + '</span>' : '') + '<span class="pair">' + chip(s.trade[0]) + t('\u21C4') + chip(s.trade[1]) + '</span>';
+    else if (s.type === 'lose') h = t('\u2212') + chip(s.res) + (s.reward ? t('\u2192') + Object.keys(s.reward).map(chip).join('') : s.alt === 'skip' ? t('or skip') : s.alt ? t('or') + chip(s.alt) : '');
+    else if (s.type === 'gain') h = t('+') + chip(s.res);
+    else if (s.type === 'festive') h = t('\u2212') + chip('faith') + t('\u2192 any 2');
+    else if (s.type === 'insurance') h = g(GLYPH.insurance) + '<span class="pair">' + t('\u2212') + chip('gold') + '</span>';
+    else if (s.type === 'temple') h = g(GLYPH.temple) + '<span class="pair">' + t('\u00B1') + chip('faith') + '</span>';
+    else h = g(GLYPH[s.type] || '');
+    return '<span class="icons">' + h + '</span>';
   }
   $('tiles').style.gridTemplate = TRACKS.map(t => t + 'fr').join(' ') + ' / ' + TRACKS.map(t => t + 'fr').join(' ');
   $('tiles').insertAdjacentHTML('beforeend', SPACES.map((s, i) => {
     const [r, c] = cell(i);
     return '<button class="tile ' + s.zone + ' ' + s.type + '" data-space="' + i + '" style="grid-area:' + (r + 1) + '/' + (c + 1) + '" title="' + esc(s.name + ': ' + s.text) + '">' +
-      '<span class="tname">' + (s.type === 'home' ? '\u{1F3E0} ' : '') + esc(s.name) + '</span>' + tileIcons(s) + '</button>';
+      '<span class="tname">' + esc(s.name) + '</span>' + tileIcons(s) + '</button>';
   }).join(''));
   $('tiles').onclick = e => {
     const b = e.target.closest('[data-space]');
@@ -179,13 +194,18 @@
       $('board').insertAdjacentHTML('beforeend', '<div class="pawn ' + p.char + '" id="pawn' + p.seat + '">' + PAWN[p.char] + '</div>');
       el = $('pawn' + p.seat);
     }
-    const [r, c] = cell(space);
-    // pawns stand on the inner edge of the space so they don't cover its text
-    const row = r === 0 || r === 8, along = (p.seat - 1.5) * 2.6, inward = i => (i === 0 ? 5.4 : -5.4);
-    el.style.left = middle(c) + (row ? along : inward(c)) + '%';
-    el.style.top = middle(r) + (row ? inward(r) : along) + '%';
     el.title = p.name;
     shown[p.seat] = space;
+    // Pawns stand on the inner edge of their space so they don't cover its text, in rows of two if they share it.
+    Object.keys(shown).forEach(seat => {
+      const pawn = $('pawn' + seat);
+      if (!pawn) return;
+      const [r, c] = cell(shown[seat]), here = Object.keys(shown).filter(s => shown[s] === shown[seat]);
+      const k = here.indexOf(seat), pair = k - k % 2 + 1 < here.length, along = pair ? (k % 2 ? 3.3 : -3.3) : 0, deep = k > 1 ? 6.4 : 0, inward = i => (i === 0 ? 1 : i === 8 ? -1 : 0);
+      const corner = inward(r) && inward(c), push = (corner ? 6 : 8.2) + deep;
+      pawn.style.left = middle(c) + inward(c) * push + (inward(r) ? along : 0) + '%';
+      pawn.style.top = middle(r) + inward(r) * push + (inward(r) ? 0 : along) + '%';
+    });
   }
   let walk = null, walker = -1; // the pawn being animated, which may outlast the turn that moved it
   function placePawns(g) {
@@ -203,7 +223,7 @@
       }, 190);
     }
     if (m) lastMoveId = m.id;
-    document.querySelectorAll('.pawn').forEach(el => { if (!g.players[+el.id.slice(4)]) el.remove(); });
+    document.querySelectorAll('.pawn').forEach(el => { if (!g.players[+el.id.slice(4)]) { delete shown[+el.id.slice(4)]; el.remove(); } else el.classList.toggle('active', +el.id.slice(4) === g.turn); });
     g.players.forEach(p => { if (!walk || p.seat !== walker) placePawn(p, p.pos); });
   }
 
@@ -215,7 +235,7 @@
     const g = view.game, w = DD.waitingFor(g);
     if (view.local) { // while a bot decides, stay with the person whose turn it is
       const person = seat => !view.players.find(q => q.char === g.players[seat].char).bot;
-      return person(w) ? w : person(g.turn) ? g.turn : g.players.findIndex(p => person(p.seat));
+      return person(w) ? w : person(g.turn) ? g.turn : holder >= 0 ? holder : g.players.findIndex(p => person(p.seat));
     }
     if (room.isHost && !online(g.players[w].char)) return w;
     return mySeat();
@@ -227,12 +247,16 @@
     room.send({ t: 'act', a, char });
   }
 
+  const plain = b => (b.cash ? '<span class="note-money">' + vnd(b.cash) + '</span>' : '') + RES.filter(r => b.res[r]).map(r => '<span class="lot">' + b.res[r] + chip(r) + '</span>').join('');
+  const lot = b => '<span class="bundle">' + (plain(b) || 'nothing') + '</span>';
+
+  // What everyone may know about a player. Cards and cash appear once someone has won.
   function mat(g, p) {
     const C = CHARACTERS[p.char];
-    const tags = [p.insured && 'Insured', p.skip && 'Skips ' + (p.skip > 1 ? p.skip + ' turns' : 'next turn'), p.seed && 'Seed Bank: ' + RESOURCES[p.seed], !online(p.char) && 'Away'].filter(Boolean);
-    return '<div class="mat ' + (g.turn === p.seat ? 'active' : '') + '"><h3>' + PAWN[p.char] + ' ' + esc(p.name) + '</h3><div class="cash">' + vnd(p.cash) + '</div>' +
-      '<div class="res">' + RES.map(r => '<span class="' + (p.res[r] ? '' : 'zero') + '" title="' + RESOURCES[r] + '">' + icon(r) + p.res[r] + '</span>').join('') + '</div>' +
+    const tags = [p.insured && 'Insured', p.skip && 'Skips ' + (p.skip > 1 ? p.skip + ' turns' : 'next turn'), p.seed && '1 card in the Seed Bank', !online(p.char) && 'Away'].filter(Boolean);
+    return '<div class="mat ' + (g.turn === p.seat ? 'active' : '') + '"><div class="who"><span class="avatar">' + PAWN[p.char] + '</span><div><h3>' + esc(p.name) + '</h3><small>' + C.name + '</small></div></div>' +
       C.milestones.map((m, i) => '<div class="ms ' + (p.done[i] ? 'done' : '') + '"><b>' + (p.done[i] ? '\u2713 ' : '') + m.name + '</b>' + (p.done[i] ? '' : costs(m.cost)) + '</div>').join('') +
+      (g.winner !== null ? '<div class="ms">' + lot(p) + '</div>' : '') +
       (tags.length ? '<div class="tags">' + tags.join(' \u00B7 ') + '</div>' : '') + '</div>';
   }
 
@@ -242,26 +266,37 @@
     if (info !== null) html = '<b>' + esc(SPACES[info].name) + '</b><span>' + esc(SPACES[info].text) + '</span>';
     else if (g.card) html = '<b>' + CARDS[g.card.id].name + '</b><span>' + esc(CARDS[g.card.id].text) + '</span>';
     else html = '<b>Action Cards</b><span>' + g.deck + ' left in the deck</span>';
-    $('centre').className = info === null && g.card ? 'drawn' : '';
-    $('centre').innerHTML = html + (g.dice ? '<span class="die" role="img" aria-label="Rolled ' + g.dice + '">' + DIE[g.dice] + '</span>' : '');
+    $('centre').className = info === null && !g.card ? 'back' : 'drawn';
+    $('centre').innerHTML = '<div class="acard">' + html + '</div>' + (g.dice ? die(g.dice) : '');
   }
 
   function renderGame() {
     show('game');
+    if (view.local) { // one device: show only the hand of the person holding it
+      view.raw = view.raw || view.game;
+      const me = actor(), people = view.players.filter(p => !p.bot).length;
+      if (people < 2) holder = me;
+      covered = me !== holder && view.raw.winner === null;
+      view.game = DD.viewFor(view.raw, covered ? [] : [me]);
+    } else covered = false;
     const g = view.game, me = actor(), cur = g.players[g.turn];
     if (g.move && g.move.id !== lastMoveId) info = null;
     placePawns(g);
+    document.querySelectorAll('.tile.here').forEach(t => t.classList.remove('here'));
+    document.querySelector('[data-space="' + cur.pos + '"]').classList.add('here');
     ['weaver', 'shrimp', 'teacher', 'fish'].forEach(c => {
       const p = g.players.find(q => q.char === c);
       $('q-' + c).innerHTML = '<span class="zone">' + { weaver: 'City', shrimp: 'Farm', teacher: 'Pagoda', fish: 'Riverside' }[c] + '</span>' + (p ? mat(g, p) : '');
+      $('q-' + c).classList.toggle('turn', !!p && p.seat === g.turn);
     });
     $('mats').innerHTML = g.players.map(p => '<div class="' + p.char + '">' + mat(g, p) + '</div>').join('');
     renderCentre();
-    const season = SEASONS[g.season.idx];
-    $('season').innerHTML = '<b>' + season.name + '</b> Round ' + g.round + (g.blockedRound === g.round ? ' \u00B7 Road blocked: no bank trading' : '');
+    const season = SEASONS[g.season.idx], left = RULES.roundsPerSeason - (g.round - 1) % RULES.roundsPerSeason;
+    $('season').innerHTML = '<b>' + season.name + '</b><span>Round ' + g.round + ' \u00B7 ' + (left === 1 ? 'prices change after this round' : 'prices change in ' + left + ' rounds') + (g.blockedRound === g.round ? ' \u00B7 Road blocked: no bank trading' : '') + '</span>';
     $('season').className = season.char;
     renderMove(g, me, cur);
-    renderPrices(g, me);
+    renderHand(g, me);
+    renderBank(g, me);
     const lines = $('log'), stick = lines.scrollHeight - lines.scrollTop - lines.clientHeight < 40;
     lines.innerHTML = g.log.map(l => '<p class="' + l.kind + '">' + esc(l.text) + '</p>').join('');
     if (stick || !lines.dataset.ready) { lines.scrollTop = lines.scrollHeight; lines.dataset.ready = 1; }
@@ -269,12 +304,34 @@
     $('chat').innerHTML = view.chat.map(m => '<p><b>' + esc(m.name) + '</b> ' + esc(m.text) + '</p>').join('');
     $('chat').scrollTop = $('chat').scrollHeight;
     $('gameCode').textContent = view.local ? '' : 'Room ' + view.code;
-    if (me !== g.turn || g.pending || g.winner !== null) $('trade').close();
+    if (me !== g.turn || covered || g.pending || g.winner !== null) $('trade').close();
     document.title = (!view.local && g.winner === null && DD.waitingFor(g) === mySeat() ? '\u25CF Your move \u2013 ' : '') + 'Delta Dynasty';
+  }
+
+  function renderHand(g, me) {
+    const box = $('hand'), p = g.players[me];
+    box.hidden = !p;
+    if (!p) return;
+    if (covered) {
+      box.innerHTML = '<div class="head"><h2>Cards face down</h2></div><div class="row">' + RES.map(() => '<div class="rc down"></div>').join('') + '</div>';
+      return;
+    }
+    const C = CHARACTERS[p.char], mine = !view.local && me === mySeat();
+    // Each milestone has one slot per card it needs, filled by the cards in hand.
+    const goals = C.milestones.map((m, i) => {
+      if (p.done[i]) return '<div class="goal done"><b>\u2713 ' + m.name + '</b><span>Completed</span></div>';
+      const missing = RES.reduce((s, r) => s + Math.max(0, (m.cost[r] || 0) - p.res[r]), 0);
+      return '<div class="goal"><b>' + m.name + '</b><span>' + (missing ? missing + ' to go' : 'Ready!') + '</span><div class="slots">' +
+        RES.filter(r => m.cost[r]).map(r => Array.from({ length: m.cost[r] }, (_, k) => '<span class="slot' + (k < p.res[r] ? ' have' : '') + '">' + chip(r) + '</span>').join('')).join('') + '</div></div>';
+    }).join('');
+    box.innerHTML = '<div class="head"><h2>' + (mine || (view.local && view.players.filter(x => !x.bot).length < 2) ? 'Your hand' : esc(p.name) + '\u2019s hand') + '</h2><span class="note-money">' + vnd(p.cash) + '</span></div>' +
+      '<div class="row">' + RES.map(r => '<div class="rc r-' + r + (p.res[r] ? p.res[r] > 1 ? ' many' : '' : ' none') + '">' + face(r) + '<span class="n">' + p.res[r] + '</span></div>').join('') + '</div>' +
+      '<div class="goals">' + goals + '</div>' + (p.seed ? '<p class="note">In the Seed Bank: 1 ' + chip(p.seed) + '</p>' : '');
   }
 
   function renderMove(g, me, cur) {
     const box = $('move'), w = g.players[DD.waitingFor(g)], d = g.pending;
+    const where = () => (g.stage === 'act' ? '<p class="where"><b>' + esc(SPACES[cur.pos].name) + '.</b> ' + esc(SPACES[cur.pos].text) + '</p>' : '');
     const btn = (label, a, cls) => '<button class="' + (cls || '') + '" data-act="' + esc(JSON.stringify(a)) + '">' + label + '</button>';
     let h = '';
     document.querySelectorAll('.tile.pick').forEach(t => t.classList.remove('pick'));
@@ -293,6 +350,12 @@
       box.innerHTML = h;
       return;
     }
+    if (covered) {
+      const p = g.players[me];
+      box.className = p.char;
+      box.innerHTML = '<h2>Pass the device to ' + esc(p.name) + '</h2><p>Everyone else, look away.</p><button data-show="' + me + '">Show ' + esc(p.name) + '\u2019s cards</button>';
+      return;
+    }
     const myName = view.local || me !== mySeat() ? esc(g.players[me].name) : 'You';
     const proxy = !view.local && me !== mySeat() ? '<p>' + myName + ' is away, so you play for them.</p>' : '';
     if (d && d.seat === me) {
@@ -302,16 +365,16 @@
         h += '<p>Tap a space on the board, or pick one here:</p><select id="travelSel" aria-label="Destination">' +
           d.options.map(o => '<option value="' + o.v + '">' + esc(o.label) + ' (' + { city: 'City', farm: 'Farm', river: 'Riverside', pagoda: 'Pagoda', black: 'Crossing' }[SPACES[o.v].zone] + ')</option>').join('') +
           '</select><button data-travel="' + d.id + '">Go</button>';
-      } else h += '<div class="opts">' + d.options.map(o => btn((o.res ? icon(o.res) : '') + esc(o.label), { t: 'choose', id: d.id, v: o.v })).join('') + '</div>';
+      } else h += '<div class="opts">' + d.options.map(o => btn(o.res ? face(o.res) : esc(o.label), { t: 'choose', id: d.id, v: o.v }, o.res ? 'rc r-' + o.res : '')).join('') + '</div>';
     } else if (d) {
       h = '<h2>' + esc(w.name) + ' is choosing\u2026</h2>';
     } else if (g.trade && g.trade.to === me) {
       const t = g.trade;
-      h = '<h2>' + esc(g.players[t.from].name) + ' offers ' + (myName === 'You' ? 'you' : myName) + ' a trade</h2>' + proxy + '<p>Get <b>' + esc(DD.describe(t.give)) + '</b><br>Give <b>' + esc(DD.describe(t.get)) + '</b></p>' +
-        '<div class="opts">' + btn('Accept', { t: 'answer', id: t.id, yes: true }) + btn('Decline', { t: 'answer', id: t.id, yes: false }, 'quiet') + '</div>';
+      h = '<h2>' + esc(g.players[t.from].name) + ' offers ' + (myName === 'You' ? 'you' : myName) + ' a trade</h2>' + proxy + '<div class="deal2"><span>You get</span>' + lot(t.give) + '<span>You give</span>' + lot(t.get) + '</div>' + (DD.covers(g.players[me], t.get) ? '' : '<p>You don\u2019t have enough for this.</p>') +
+        '<div class="opts">' + (DD.covers(g.players[me], t.get) ? btn('Accept', { t: 'answer', id: t.id, yes: true }) : '') + btn('Decline', { t: 'answer', id: t.id, yes: false }, 'quiet') + '</div>';
     } else if (g.turn === me) {
-      h = '<h2>' + (myName === 'You' ? 'Your turn' : myName + '\u2019s turn') + '</h2>' + proxy;
-      if (g.trade) h += '<p>Offer sent to ' + esc(g.players[g.trade.to].name) + '.</p>' + btn('Cancel offer', { t: 'cancel' }, 'quiet');
+      h = '<h2>' + (myName === 'You' ? 'Your turn' : myName + '\u2019s turn') + '</h2>' + proxy + where();
+      if (g.trade) h += '<p>Offer sent to ' + esc(g.players[g.trade.to].name) + '. You give ' + lot(g.trade.give) + ' for ' + lot(g.trade.get) + '</p>' + btn('Cancel offer', { t: 'cancel' }, 'quiet');
       h += '<div class="opts">';
       if (g.debt) {
         const canPay = DD.canPay(g);
@@ -326,28 +389,33 @@
       h += '</div>';
       const swap = DD.swapList(g), mine = RES.filter(r => cur.res[r]);
       if (swap.length && mine.length) h += '<div class="swapbox"><label>Swap 1 <select id="swapGive">' + mine.map(r => '<option value="' + r + '">' + RESOURCES[r] + '</option>').join('') + '</select> for</label>' +
-        swap.map(r => '<button class="small" data-swap="' + r + '">' + icon(r) + '1 ' + (r === 'docs' ? 'Doc' : RESOURCES[r]) + '</button>').join('') + '<small>You can swap or sell to the bank this turn, not both.</small></div>';
+        swap.map(r => '<button class="small" data-swap="' + r + '">' + chip(r) + ' 1 ' + (r === 'docs' ? 'Doc' : RESOURCES[r]) + '</button>').join('') + '<small>You can swap or sell to the bank this turn, not both.</small></div>';
       if (g.stage === 'act' && SPACES[cur.pos].trade && g.blockedRound !== g.round) h += '<p>Bank trades left this turn: ' + DD.tradesLeft(g) + (g.swapped ? '. You swapped, so you can only buy.' : '') + '</p>';
       if (g.stage === 'act' && DD.atClaimSpot(cur) && !g.debt && !DD.claimable(g).length) h += '<p>Milestones can be completed here once you have the resources.</p>';
     } else {
-      h = '<h2>' + esc(cur.name) + '\u2019s turn</h2>' + (g.trade ? '<p>Waiting for ' + esc(w.name) + ' to answer a trade offer.</p>' : '');
+      h = '<h2>' + esc(cur.name) + '\u2019s turn</h2>' + where() + (g.debt ? '<p>' + esc(cur.name) + ' owes ' + esc(DD.owed(g.debt)) + '.</p>' : '') +
+        (g.trade ? '<p>' + esc(cur.name) + ' offers ' + esc(w.name) + ' ' + lot(g.trade.give) + ' for ' + lot(g.trade.get) + '</p>' : '');
     }
     box.innerHTML = h;
   }
 
-  function renderPrices(g, me) {
-    const list = me === g.turn ? DD.bankList(g) : [], p = g.players[me];
-    $('prices').innerHTML = RES.map(r => {
-      const c = DD.price(g, r), on = list.includes(r);
-      const b = (dir, ok) => '<button class="small" ' + (ok ? '' : 'disabled ') + 'data-act="' + esc(JSON.stringify({ t: 'bank', res: r, dir })) + '" aria-label="' + dir + ' 1 ' + RESOURCES[r] + '">' + (dir === 'buy' ? 'Buy' : 'Sell ' + DD.sellPrice(g, r) + 'k') + '</button>';
-      return '<tr><td>' + icon(r) + ' ' + RESOURCES[r] + '</td><td class="num">' + c + 'k</td><td class="deal">' + (on ? b('buy', p.cash >= c) + b('sell', p.res[r] > 0 && !g.swapped) : '') + '</td></tr>';
+  function renderBank(g, me) {
+    const mine = me === g.turn && !covered, list = mine ? DD.bankList(g) : [], p = g.players[me], prices = SEASONS[g.season.idx].prices;
+    const cheap = Math.min(...Object.values(prices)), dear = Math.max(...Object.values(prices));
+    $('bank').innerHTML = RES.map(r => {
+      const c = prices[r], on = list.includes(r), left = DD.stock(g, r);
+      const b = (dir, ok, n) => '<button class="small" ' + (ok ? '' : 'disabled ') + 'data-act="' + esc(JSON.stringify({ t: 'bank', res: r, dir })) + '" aria-label="' + dir + ' 1 ' + RESOURCES[r] + ' for ' + vnd(n) + '">' + (dir === 'buy' ? 'Buy' : 'Sell') + '<small>' + n + 'k</small></button>';
+      return '<div class="pile"><div class="rc r-' + r + (left ? left > 1 ? ' many' : '' : ' none') + '">' + face(r) + '<span class="n">' + left + '</span></div>' +
+        '<span class="price' + (c === cheap ? ' cheap' : c === dear ? ' dear' : '') + '">' + c + 'k</span>' +
+        (on ? b('buy', left > 0 && p.cash >= c, c) + b('sell', p.res[r] > 0 && !g.swapped, DD.sellPrice(g, r)) : '') + '</div>';
     }).join('');
   }
 
   $('side').addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b || b.disabled) return;
-    if (b.dataset.act) act(JSON.parse(b.dataset.act));
+    if (b.dataset.show) { holder = +b.dataset.show; renderGame(); }
+    else if (b.dataset.act) act(JSON.parse(b.dataset.act));
     else if (b.dataset.swap) act({ t: 'swap', give: $('swapGive').value, get: b.dataset.swap });
     else if (b.dataset.travel) act({ t: 'choose', id: +b.dataset.travel, v: +$('travelSel').value });
     else if (b.dataset.seat) room.send({ t: 'seat', char: b.dataset.seat });
@@ -357,31 +425,48 @@
   });
 
   /* ---------- trade window ---------- */
+  let deal = null; // {give, get}, each {cash, res}
   function openTrade() {
     const g = view.game, me = g.players[g.turn];
     $('tradeTo').innerHTML = g.players.filter(p => p !== me).map(p => '<option value="' + p.seat + '">' + esc(p.name) + '</option>').join('');
-    fillTrade();
+    deal = { give: { cash: 0, res: {} }, get: { cash: 0, res: {} } };
+    ['give', 'get'].forEach(id => {
+      $(id).innerHTML = '<label class="cashrow">Cash <input type="number" inputmode="numeric" min="0" step="10" value="0" data-cash="' + id + '"> k VND</label><div class="picks">' +
+        RES.map(r => '<div><button type="button" class="rc r-' + r + '" data-side="' + id + '" data-add="' + r + '" aria-label="Add 1 ' + RESOURCES[r] + '">' + face(r) + '<span class="n"></span></button>' +
+          '<button type="button" class="less" data-side="' + id + '" data-less="' + r + '" aria-label="Remove 1 ' + RESOURCES[r] + '">\u2212</button></div>').join('') + '</div>';
+    });
+    drawTrade();
     $('trade').showModal();
   }
-  function fillTrade() {
-    const g = view.game, me = g.players[g.turn], to = g.players[+$('tradeTo').value];
-    const col = (id, p) => {
-      const row = (k, label, max, step) => '<label><span>' + label + '</span><input type="number" inputmode="numeric" min="0" step="' + step + '" max="' + max + '" value="0" data-k="' + k + '"><small>of ' + max + '</small></label>';
-      $(id).innerHTML = row('cash', 'k VND', p.cash, 1) + RES.map(r => row(r, icon(r) + ' ' + RESOURCES[r], p.res[r], 1)).join('');
-    };
-    col('give', me); col('get', to);
-    $('getTitle').textContent = 'You get from ' + to.name;
+  // Your side is limited to your hand. Theirs is limited only to cards nobody can see, since you don't know who has them.
+  function tradeLimit(id, r) {
+    const g = view.game, p = g.players[g.turn];
+    return id === 'give' ? p.res[r] : Math.max(0, g.supply[r] - DD.stock(g, r) - p.res[r]);
   }
-  $('tradeTo').onchange = fillTrade;
+  function drawTrade() {
+    $('getTitle').textContent = 'You ask ' + view.game.players[+$('tradeTo').value].name + ' for';
+    $('giveCash').textContent = 'You have ' + vnd(view.game.players[view.game.turn].cash) + '.';
+    ['give', 'get'].forEach(id => $(id).querySelectorAll('[data-add]').forEach(b => {
+      const r = b.dataset.add, n = deal[id].res[r] || 0, max = tradeLimit(id, r), less = b.parentNode.querySelector('.less');
+      b.querySelector('.n').textContent = n;
+      b.disabled = n >= max; b.classList.toggle('none', !max); b.classList.toggle('picked', n > 0);
+      less.disabled = !n;
+    }));
+  }
+  $('trade').addEventListener('click', e => {
+    const b = e.target.closest('[data-side]');
+    if (!b || b.disabled) return;
+    const res = deal[b.dataset.side].res, r = b.dataset.add || b.dataset.less;
+    res[r] = (res[r] || 0) + (b.dataset.add ? 1 : -1);
+    if (!res[r]) delete res[r];
+    drawTrade();
+  });
+  $('trade').addEventListener('input', e => { if (e.target.dataset.cash) deal[e.target.dataset.cash].cash = Math.max(0, parseInt(e.target.value, 10) || 0); });
+  $('tradeTo').onchange = drawTrade;
   $('tradeCancel').onclick = () => $('trade').close();
   $('tradeForm').onsubmit = e => {
     e.preventDefault();
-    const read = id => {
-      const b = { cash: 0, res: {} };
-      $(id).querySelectorAll('input').forEach(i => { const n = parseInt(i.value, 10) || 0; if (i.dataset.k === 'cash') b.cash = n; else if (n) b.res[i.dataset.k] = n; });
-      return b;
-    };
-    act({ t: 'offer', to: +$('tradeTo').value, give: read('give'), get: read('get') });
+    act({ t: 'offer', to: +$('tradeTo').value, give: deal.give, get: deal.get });
     $('trade').close();
   };
 
@@ -394,7 +479,8 @@
   document.querySelectorAll('[data-rules]').forEach(b => { b.onclick = () => $('rules').showModal(); });
   $('rulesClose').onclick = () => $('rules').close();
   $('ruleNumbers').textContent = 'You start with ' + vnd(RULES.startCash) + '. Reaching your Home Zone pays ' + vnd(RULES.salary) + ', and rent is ' + vnd(RULES.rent) + '.';
-  $('bankNote').textContent = 'The bank buys from you at ' + RULES.bankFee + 'k below these prices.';
+  $('bankNote').textContent = 'The number on each pile is how many the bank has left. It buys from you at ' + RULES.bankFee + 'k below these prices.';
+  $('supplyRule').innerHTML = 'There is a fixed number of each card: ' + [2, 3, 4].map(n => RULES.supply[n][0] + ' Gold and ' + RULES.supply[n][1] + ' of everything else with ' + n + ' players').join(', ') + '. Cards you pay go back to the bank. If a pile is empty, nobody can buy or gain that card until someone pays or sells one, so you have to trade for it.';
   $('bankRule').textContent = 'You can make ' + RULES.bankTrades + ' bank trades per turn, each buying or selling 1 resource. The bank buys from you at ' + RULES.bankFee + 'k below the listed price.';
 
   addEventListener('pagehide', () => { if (room) room.close(); });

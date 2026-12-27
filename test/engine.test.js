@@ -206,8 +206,64 @@ test('prices are volatile, and only the season favours a character', () => {
   CH.forEach(c => assert.strictEqual(Object.values(D.CHARACTERS[c].start).reduce((a, b) => a + b), 5));
 });
 
+const everything = g => { const o = {}; RES.forEach(r => { o[r] = DD.stock(g, r) + g.players.reduce((s, p) => s + p.res[r] + (p.seed === r ? 1 : 0), 0); }); return o; };
+
+test('the bank runs out of cards', () => {
+  const empty = (r, left) => g => { g.supply[r] = g.players.reduce((s, p) => s + p.res[r], 0) + (left || 0); };
+  let [g, p] = landed('Market', { food: 1 }); p.cash = 9000; empty('food')(g);
+  assert.ok(/no Food left/.test(DD.apply(g, 0, { t: 'bank', res: 'food', dir: 'buy' }))); assert.strictEqual(p.cash, 9000);
+  assert.strictEqual(DD.apply(g, 0, { t: 'bank', res: 'food', dir: 'sell' }), null, 'can still sell'); assert.strictEqual(DD.stock(g, 'food'), 1);
+  assert.strictEqual(DD.apply(g, 0, { t: 'bank', res: 'food', dir: 'buy' }), null, 'and buy that one back');
+  assert.strictEqual(landed('School Visit', {}, empty('docs'))[1].res.docs, 0);
+  p = landed('Boat Workshop', { wood: 1 }, empty('cloth'))[1]; assert.ok(p.res.wood === 0 && p.res.cloth === 0 && p.res.food === 1);
+  [g, p] = landed('Festive Grounds', { faith: 1 }, h => { empty('gold')(h); empty('wood', 1)(h); });
+  assert.ok(!g.pending.options.some(o => o.v === 'gold')); choose(g, 'wood'); assert.strictEqual(p.res.wood, 1);
+  [g, p] = landed('Weaver Alley', { food: 1 }, empty('gold')); assert.deepStrictEqual(DD.swapList(g), ['cloth']);
+  [g, p] = landed('Seed Bank', { gold: 1 }); choose(g, 'gold'); g.supply.gold = everything(g).gold - DD.stock(g, 'gold'); DD.land(g, p); assert.strictEqual(p.res.gold, 1, 'own card back');
+  g = carded('surplus', {}, empty('food', 2))[0]; assert.deepStrictEqual(g.players.map(x => x.res.food), [1, 1, 0, 0]);
+  [g, p] = carded('bribe', { gold: 1 }, empty('docs')); assert.ok(!g.pending && p.res.gold === 1);
+  [g, p] = carded('scholar', { docs: 1 }, empty('faith', 1)); choose(g, 'yes'); assert.strictEqual(p.res.faith, 1);
+  CH.forEach(c => D.CHARACTERS[c].milestones.forEach(m => RES.forEach(r => assert.ok([2, 3, 4].every(n => D.RULES.supply[n][r === 'gold' ? 0 : 1] >= (m.cost[r] || 0))))));
+});
+
+// Everything a screen gets, checked against what it must not contain.
+function assertHidden(g, seat) {
+  const v = DD.viewFor(g, [seat]), over = g.winner !== null;
+  v.players.forEach((p, i) => {
+    if (over || i === seat) { assert.ok(p.cash === g.players[i].cash && p.res); assert.deepStrictEqual(p.res, g.players[i].res); }
+    else assert.ok(p.cash === null && p.res === null && (!p.seed || p.seed === 'hidden'));
+  });
+  RES.forEach(r => assert.strictEqual(v.bank[r], DD.stock(g, r)));
+  assert.ok(typeof v.deck === 'number' && typeof v.discard === 'number' && !v.goodwill && v.log.every(l => !l.secret));
+  if (v.pending) assert.deepStrictEqual(Object.keys(v.pending).sort(), over || v.pending.seat === seat ? ['id', 'kind', 'options', 'prompt', 'seat'] : ['id', 'kind', 'seat']);
+}
+
+test('other players see that a card was stolen, not which', () => {
+  const [g] = carded('smuggler', {}, h => set(h.players[2], { gold: 1, wood: 1 }));
+  assertHidden(g, 1); choose(g, 'gold');
+  const last = s => DD.viewFor(g, s).log.pop().text;
+  assert.ok(/1 Gold/.test(last([0])) && /1 Gold/.test(last([2])) && /1 card/.test(last([1])) && /1 card/.test(last([])));
+});
+
+test('bots do not look at hidden cards or cash', () => {
+  let n = 0;
+  for (let i = 0; i < 12; i++) {
+    seed = i * 331 + 7; const g = game(4);
+    while (g.winner === null && g.round < 25) {
+      const s = DD.waitingFor(g);
+      if (!g.pending && !g.debt && !g.trade) { // swap two rivals' hands and change their cash: the bot must act the same
+        const c = JSON.parse(JSON.stringify(g)), [a, b] = c.players.filter(p => p.seat !== s);
+        [a.res, b.res] = [b.res, a.res]; [a.seed, b.seed] = [b.seed, a.seed]; a.cash += 370; b.cash = 0;
+        const at0 = seed, x = Bot.decide(g, s, rand); seed = at0; assert.deepStrictEqual(Bot.decide(c, s, rand), x); n++;
+      }
+      assert.strictEqual(DD.apply(g, s, Bot.decide(g, s, rand)), null);
+    }
+  }
+  assert.ok(n > 1000);
+});
+
 test('bank: three trades per turn, and it buys for less than it sells', () => {
-  const [g, p] = landed('Market', {}); p.cash = 9000;
+  const [g, p] = landed('Market', {}); p.cash = 9000; g.supply.food = 30;
   const cost = DD.price(g, 'food'), go = dir => DD.apply(g, 0, { t: 'bank', res: 'food', dir });
   assert.strictEqual(go('buy'), null); assert.strictEqual(go('sell'), null);
   assert.strictEqual(p.cash, 9000 - D.RULES.bankFee); assert.strictEqual(go('buy'), null);
@@ -220,7 +276,7 @@ test('no money loop: no turn ends with more cash and nothing given up', () => {
   let most = 0;
   [0, 1, 3].forEach(have => D.SEASONS.forEach((_, idx) => D.SPACES.forEach((s, pos) => {
     if (!s.trade) return;
-    const [g0, p0] = landed('Market', {}); g0.season.idx = idx; p0.pos = pos; p0.cash = 100000; RES.forEach(r => { p0.res[r] = have; });
+    const [g0, p0] = landed('Market', {}); g0.season.idx = idx; p0.pos = pos; p0.cash = 100000; RES.forEach(r => { p0.res[r] = have; g0.supply[r] = 40; });
     const seen = new Set(), walk = g => {
       const p = g.players[0], key = JSON.stringify([p.cash, p.res, g.trades, g.swapped, g.sold]);
       if (seen.has(key)) return;
@@ -235,7 +291,7 @@ test('no money loop: no turn ends with more cash and nothing given up', () => {
 });
 
 test('player trades', () => {
-  const g = game(), [a, b] = g.players;
+  const g = game(), [a, b] = g.players; b.res.oxygen = 2;
   const offer = (give, get) => DD.apply(g, 0, { t: 'offer', to: 1, give, get });
   assert.ok(offer({ cash: 9999 }, {}));
   assert.ok(offer({ cash: -5 }, { cash: 10 }));
@@ -309,20 +365,22 @@ test('nobody can drain a bot with small requests', () => {
 });
 
 test('bots only offer deals that profit both sides', () => {
-  let n = 0;
+  let n = 0, yes = 0, can = 0;
   for (let i = 0; i < 40; i++) {
     seed = i * 977 + 5; const g = game(4);
     while (g.winner === null && g.round < 30) {
       const s = DD.waitingFor(g), a = Bot.decide(g, s, rand);
       if (a.t === 'offer') {
         n++; assert.ok((g.offers || 0) < 3 || g.debt, 'too many offers');
+        // They guess what others hold, so an offer can miss. When the other side has the cards, it should usually want the deal.
         const c = JSON.parse(JSON.stringify(g)); c.goodwill = {}; DD.apply(c, s, a);
-        assert.strictEqual(Bot.decide(c, a.to, rand).yes, true, 'the other side should want it');
+        if (DD.covers(c.players[a.to], c.trade.get)) { can++; if (Bot.decide(c, a.to, rand).yes) yes++; }
       }
       assert.strictEqual(DD.apply(g, s, a), null);
     }
   }
-  assert.ok(n > 200);
+  console.log('   ' + n + ' offers, ' + can + ' the other side could cover, ' + yes + ' of those wanted');
+  assert.ok(n > 200 && yes > can * 0.7);
 });
 
 [2, 3, 4].forEach(n => test('computer players finish their games with ' + n, () => {
@@ -330,7 +388,7 @@ test('bots only offer deals that profit both sides', () => {
   let slowest = 0, offers = 0, turns = 0;
   for (let i = 0; i < 50; i++) {
     seed = i * 104729 + n;
-    const g = game(n);
+    const g = game(n), all = everything(g);
     let steps = 0;
     while (g.winner === null && g.round < 1000) {
       assert.ok(++steps < 40000, 'stuck');
@@ -342,6 +400,7 @@ test('bots only offer deals that profit both sides', () => {
       const e = DD.apply(g, seat, a);
       assert.strictEqual(e, null, e + ' ' + JSON.stringify(a));
       g.players.forEach(q => assert.ok(q.cash >= 0 && RES.every(r => q.res[r] >= 0), 'negative'));
+      if (steps % 10 === 0) assert.deepStrictEqual(everything(g), all, 'cards appeared or vanished');
     }
     const s = stats[n] = stats[n] || { un: 0, rounds: [] };
     if (g.winner === null) s.un++; else { s.rounds.push(g.round); const c = g.players[g.winner].char; wins[c] = (wins[c] || 0) + 1; }
@@ -372,7 +431,7 @@ test('each character wins about a quarter of four-player bot games', () => {
   const stats = {};
   for (let i = 0; i < 400; i++) {
     seed = i * 7919 + n;
-    let g = game(n), steps = 0;
+    let g = game(n), steps = 0; const all = everything(g);
     while (g.winner === null && g.round < 5000) {
       assert.ok(++steps < 200000, 'stuck');
       const seat = DD.waitingFor(g), p = g.players[seat];
@@ -386,7 +445,7 @@ test('each character wins about a quarter of four-player bot games', () => {
       else {
         const c = DD.claimable(g), need = {};
         D.CHARACTERS[p.char].milestones.forEach((m, k) => { if (!p.done[k]) RES.forEach(r => { need[r] = (need[r] || 0) + (m.cost[r] || 0); }); });
-        const buy = DD.bankList(g).filter(r => p.res[r] < need[r] && p.cash >= DD.price(g, r));
+        const buy = DD.bankList(g).filter(r => p.res[r] < need[r] && DD.stock(g, r) && p.cash >= DD.price(g, r));
         const sell = DD.bankList(g).filter(r => p.res[r] > need[r]);
         a = c.length ? { t: 'claim', i: c[0] } : buy.length ? { t: 'bank', res: pick(buy), dir: 'buy' }
           : sell.length ? { t: 'bank', res: pick(sell), dir: 'sell' } : { t: 'end' };
@@ -395,6 +454,8 @@ test('each character wins about a quarter of four-player bot games', () => {
       const e = DD.apply(g, seat, a);
       if (e && a.t === 'answer') { DD.apply(g, seat, { t: 'answer', id: a.id, yes: false }); } else assert.strictEqual(e, null, e);
       g.players.forEach(q => { assert.ok(q.cash >= 0 && RES.every(r => Number.isInteger(q.res[r]) && q.res[r] >= 0), 'negative'); });
+      assert.deepStrictEqual(everything(g), all, 'cards appeared or vanished');
+      if (steps % 7 === 0 || g.pending) for (let k = 0; k < n; k++) assertHidden(g, k);
       if (steps % 20 === 0) g = JSON.parse(JSON.stringify(g)); // survives save and load
     }
     const s = stats[n] = stats[n] || { games: 0, unfinished: 0, rounds: [] };

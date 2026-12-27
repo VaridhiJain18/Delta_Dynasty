@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@400;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=5">
+<link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -69,12 +69,13 @@
   <aside id="side">
     <div id="season"></div>
     <section id="move" aria-live="polite"></section>
-    <div id="mats"></div>
+    <section id="hand"></section>
     <section>
-      <h2>Bank prices</h2>
-      <table><tbody id="prices"></tbody></table>
+      <h2>The bank</h2>
+      <div id="bank" class="row"></div>
       <p id="bankNote" class="note"></p>
     </section>
+    <div id="mats"></div>
     <section><h2>What happened</h2><div id="log"></div></section>
     <section id="chatBox"><h2>Chat</h2><div id="chat"></div><form id="chatForm"><input id="chatText" maxlength="200" aria-label="Message" autocomplete="off"><button class="small">Send</button></form></section>
     <footer><span id="gameCode"></span><button class="link" data-rules>Rules</button><button class="link" data-leave>Leave</button></footer>
@@ -85,7 +86,7 @@
   <form id="tradeForm">
     <h2>Offer a trade</h2>
     <label>With <select id="tradeTo"></select></label>
-    <div class="cols"><fieldset><legend>You give</legend><div id="give"></div></fieldset><fieldset><legend id="getTitle">You get</legend><div id="get"></div></fieldset></div>
+    <div class="cols"><fieldset><legend>You give</legend><p id="giveCash" class="note"></p><div id="give"></div></fieldset><fieldset><legend id="getTitle">You ask for</legend><p class="note">You can&rsquo;t see their cards, so they may not have it.</p><div id="get"></div></fieldset></div>
     <div class="opts"><button>Send offer</button><button type="button" class="quiet" id="tradeCancel">Cancel</button></div>
   </form>
 </dialog>
@@ -102,8 +103,11 @@
   <p id="bankRule"></p>
   <p>Spaces with two arrows let you swap any 1 resource for 1 of the two shown, once per turn. The bank also buys and sells those two there. In one turn you can swap or sell to the bank, not both. Markets buy and sell everything.</p>
   <p>Prices swing hard every 2 rounds, when the season dice is rolled: the same resource can cost 200k in one season and 800k in another. Your own bonus resource is cheapest in the season that matches your colour. Buy when it is cheap, and trade with other players when it is not.</p>
+  <h3>Cards and secrets</h3>
+  <p id="supplyRule"></p>
+  <p>Only you can see your cards and cash. Everyone can see what the bank has left, so you can work out how many of each card are in other players&rsquo; hands, but not whose. When a card is stolen or gifted, only the two players involved see which one it was. Hands are shown when someone wins.</p>
   <h3>Bots</h3>
-  <p>Bots accept deals that profit them, and make offers that help both sides. They remember how you treat them: generous deals and help earn small favours later, and stingy deals and stealing do the opposite. They go easier on you when you need something to pay what you owe.</p>
+  <p>Bots can&rsquo;t see your cards or cash either. Bots accept deals that profit them, and make offers that help both sides. They remember how you treat them: generous deals and help earn small favours later, and stingy deals and stealing do the opposite. They go easier on you when you need something to pay what you owe.</p>
   <h3>Milestones</h3>
   <p>Once you have the resources, complete a milestone on your Home Zone, on Weaver Alley, Farm Zone, Fishing Zone or Pagoda, or on any Action space.</p>
   <h3>If you can&rsquo;t pay</h3>
@@ -118,11 +122,11 @@
 <div id="toast" role="alert" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.18.1/dist/mqtt.min.js" integrity="sha384-gf4djWDygxMaQPbjYqXMQ5debULwSwvKASjpxbwePfeJXOWp/h4naSWT4LEX5FwM" crossorigin="anonymous"></script>
-<script src="js/data.js?v=5"></script>
-<script src="js/engine.js?v=5"></script>
-<script src="js/bot.js?v=5"></script>
-<script src="js/net.js?v=5"></script>
-<script src="js/room.js?v=5"></script>
-<script src="js/ui.js?v=5"></script>
+<script src="js/data.js?v=6"></script>
+<script src="js/engine.js?v=6"></script>
+<script src="js/bot.js?v=6"></script>
+<script src="js/net.js?v=6"></script>
+<script src="js/room.js?v=6"></script>
+<script src="js/ui.js?v=6"></script>
 </body>
 </html>

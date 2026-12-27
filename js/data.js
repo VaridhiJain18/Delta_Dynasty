@@ -11,7 +11,9 @@
     roundsPerSeason: 2,
     seedBankMultiplier: 2,
     bankTrades: 3,        // units you may buy or sell per turn
-    bankFee: 100          // the bank buys from you at this much below the listed price
+    bankFee: 100,         // the bank buys from you at this much below the listed price
+    // Cards in the whole game, by number of players: [Gold, each other resource]. Every milestone needs 3 Gold.
+    supply: { 2: [8, 5], 3: [10, 6], 4: [13, 8] }
   };
 
   const RESOURCES = {
@@ -47,7 +49,7 @@
     shrimp: {
       name: 'Shrimp Farmer', zone: 'farm', home: 6, bonus: 'oxygen',
       story: 'You run both traditional and industrial shrimp farms. You struggle with salinity, climate change and erosion. You constantly monitor dyke systems and water levels.',
-      start: { oxygen: 2, food: 2, wood: 1 },
+      start: { oxygen: 1, food: 2, wood: 2 },
       milestones: [
         { name: 'Farm Expansion', cost: { oxygen: 3, gold: 3, docs: 2 } },
         { name: 'Filter System', cost: { oxygen: 3, gold: 3, food: 2 } }]
@@ -55,7 +57,7 @@
     fish: {
       name: 'Fish Farmer', zone: 'river', home: 14, bonus: 'wood',
       story: 'You fled Cambodia during the Civil War. Now you\u2019re a fish farmer in Chau Doc, battling rising tides and bureaucratic barriers. You depend on the Mekong River for your life.',
-      start: { gold: 3, wood: 2 },
+      start: { gold: 3, wood: 1, docs: 1 },
       milestones: [
         { name: 'Boat Permit', cost: { wood: 3, gold: 3, docs: 2 } },
         { name: 'Floating Dock', cost: { wood: 3, gold: 3, faith: 2 } }]
