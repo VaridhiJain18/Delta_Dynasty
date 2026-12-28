@@ -10,6 +10,7 @@
     rent: 200,            // paid when landing on another player's Home Zone
     roundsPerSeason: 2,
     seedBankMultiplier: 2,
+    fairBoard: 0.15,      // how fair a shuffled board must be: lower is fairer but takes longer to find
     bankTrades: 3,        // units you may buy or sell per turn
     bankFee: 100,         // the bank buys from you at this much below the listed price
     // Cards in the whole game, by number of players: [Gold, each other resource]. Every milestone needs 3 Gold.
@@ -39,7 +40,7 @@
   // Listed in turn order.
   const CHARACTERS = {
     weaver: {
-      name: 'Brocade Weaver', zone: 'city', home: 30, bonus: 'cloth',
+      name: 'Brocade Weaver', zone: 'city', bonus: 'cloth',
       story: 'You are a Cambodian War refugee now living in Chau Doc. You have built life from craft. You weave and sell clothes, scarves and fabrics to tourists.',
       start: { cloth: 2, gold: 2, food: 1 },
       milestones: [
@@ -47,7 +48,7 @@
         { name: 'Dye Workshop', cost: { cloth: 3, gold: 3, faith: 2 } }]
     },
     shrimp: {
-      name: 'Shrimp Farmer', zone: 'farm', home: 6, bonus: 'oxygen',
+      name: 'Shrimp Farmer', zone: 'farm', bonus: 'oxygen',
       story: 'You run both traditional and industrial shrimp farms. You struggle with salinity, climate change and erosion. You constantly monitor dyke systems and water levels.',
       start: { oxygen: 1, food: 2, wood: 2 },
       milestones: [
@@ -55,7 +56,7 @@
         { name: 'Filter System', cost: { oxygen: 3, gold: 3, food: 2 } }]
     },
     fish: {
-      name: 'Fish Farmer', zone: 'river', home: 14, bonus: 'wood',
+      name: 'Fish Farmer', zone: 'river', bonus: 'wood',
       story: 'You fled Cambodia during the Civil War. Now you\u2019re a fish farmer in Chau Doc, battling rising tides and bureaucratic barriers. You depend on the Mekong River for your life.',
       start: { gold: 3, wood: 1, docs: 1 },
       milestones: [
@@ -63,7 +64,7 @@
         { name: 'Floating Dock', cost: { wood: 3, gold: 3, faith: 2 } }]
     },
     teacher: {
-      name: 'Cham Teacher', zone: 'pagoda', home: 22, bonus: 'faith',
+      name: 'Cham Teacher', zone: 'pagoda', bonus: 'faith',
       story: 'You dedicate most of your time to teaching Cham children English and religion. Having grown up enduring starvation during the war, you are a self-taught, passionate advocate for the preservation of Cham culture through education.',
       start: { docs: 2, food: 2, faith: 1 },
       milestones: [
@@ -72,11 +73,11 @@
     }
   };
 
-  /* 32 spaces, clockwise from the top-left corner. Pawns move clockwise.
+  /* 32 spaces, clockwise from the top-left corner. Pawns move clockwise. This is the starting layout: every game
+     shuffles it by district (see shuffledBoard in engine.js), so keep each home, corner and black crossing where it is.
      trade: resources the bank buys/sells here.  claim: milestones can be claimed here.
      disaster: Insurance can cancel it.
-     The order decides who wins most: good spaces help whoever's home is just behind them, Religious Blessing above
-     all. Check the win rates in the tests after moving any. */
+     Check the win rates in the tests after changing any. */
   const ALL = Object.keys(RESOURCES);
   const SPACES = [
     { name: 'Action', zone: 'city', type: 'action', claim: true, text: 'Draw an Action Card.' },
@@ -116,6 +117,18 @@
     { name: 'Office Closed', zone: 'city', type: 'lose', res: 'docs', alt: 'skip', text: 'Lose 1 Doc. If none, skip your next turn.', icons: ['docs'] }
   ];
 
+  /* How much each space helps a character who is likely to land on it soon after leaving home. It hurts them if it is
+     just behind their home. Learned from 7,100 games between bots on 4,300 random boards, together with a small head
+     start for each character. A shuffled board is only used if everyone's total is within fairBoard of the others. */
+  const LUCK = {
+    'Religious Blessing': 0.66, 'Tourist Season': 0.16, 'Government Subsidy': 0.16, 'Festive Grounds': 0.15, 'School Visit': 0.14,
+    'Temple Fortune': 0.11, 'Pagoda': 0.07, 'Market': 0.05, 'Fishing Zone': 0.04, 'Farm Zone': 0.02, 'Weaver Alley': -0.02,
+    'Charity Kitchen': -0.07, 'Seed Bank': -0.08, 'Insurance Agent': -0.08, 'Flooded Farms': -0.08, 'Boat Workshop': -0.09,
+    'Polluted Waters': -0.10, 'Drunken Farmer': -0.11, 'Bridge Toll': -0.12, 'Office Closed': -0.14, 'Smuggling Checkpoint': -0.14,
+    'Pick-pocket': -0.25, 'Floating House Drowns': -0.27
+  };
+  const HEAD_START = { weaver: 0.02, shrimp: -0.26, fish: 0.18, teacher: 0.06 };
+
   // One copy of each card in the deck.
   const CARDS = {
     hostile:    { name: 'Hostile Takeover', text: 'Swap 1 resource with a player. They may refuse by paying 1 Gold to bank.' },
@@ -140,6 +153,6 @@
     donation:   { name: 'Donation Drive', text: 'Donate 1 Cloth to player of your choice.' }
   };
 
-  root.DDData = { RULES, RESOURCES, SEASONS, money, CHARACTERS, SPACES, CARDS };
+  root.DDData = { RULES, RESOURCES, SEASONS, money, CHARACTERS, SPACES, LUCK, HEAD_START, CARDS };
   if (typeof module !== 'undefined') module.exports = root.DDData;
 })(typeof window !== 'undefined' ? window : globalThis);

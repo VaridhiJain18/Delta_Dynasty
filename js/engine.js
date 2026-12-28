@@ -3,7 +3,7 @@
    answered with {t:'choose', id, v}. */
 (function (root) {
   const D = root.DDData || require('./data.js');
-  const { RULES, RESOURCES, SEASONS, CHARACTERS, SPACES, CARDS, money } = D;
+  const { RULES, RESOURCES, SEASONS, CHARACTERS, SPACES, LUCK, HEAD_START, CARDS, money } = D;
   const RES = Object.keys(RESOURCES);
   const CHAR_ORDER = Object.keys(CHARACTERS);
 
@@ -15,19 +15,60 @@
     return a;
   }
 
+  /* ---------- the board ---------- */
+  /* Every game has its own board. g.board lists, for each of the 32 positions, which space of SPACES is there.
+     The four districts (7 spaces each) change places, the spaces inside each are shuffled, and so are the four black
+     crossings between them. Homes and corners keep their place in a district, so homes are always 8 spaces apart. */
+  const PRINTED = SPACES.map((_, i) => i), START = [5, 13, 21, 29], HOME_AT = 1, CORNER_AT = 3;
+  function shuffledBoard() {
+    const board = [], crossings = shuffle([4, 12, 20, 28]);
+    shuffle(START.slice()).forEach((from, q) => {
+      const own = Array.from({ length: 7 }, (_, k) => (from + k) % 32);
+      const loose = shuffle(own.filter((_, k) => k !== HOME_AT && k !== CORNER_AT));
+      own.forEach((s, k) => { board[(START[q] + k) % 32] = k === HOME_AT || k === CORNER_AT ? s : loose.pop(); });
+      board[(START[q] + 7) % 32] = crossings[q];
+    });
+    return board;
+  }
+  // The chance that a pawn leaving home lands on the space d ahead (LANDS[d]), and how much that space counts:
+  // most when it is likely to be hit early in the lap, negative near the end.
+  const LANDS = [1];
+  for (let d = 1; d < 32; d++) LANDS[d] = LANDS.slice(-6).reduce((a, b) => a + b) / 6;
+  const SOON = LANDS.map((x, d) => (d ? (16 - d) / 16 + 1.5 * (3.5 * x - 1) : 0));
+  // How uneven a board is: the gap between the luckiest and the unluckiest character.
+  function unfairness(board) {
+    const luck = CHAR_ORDER.map(c => {
+      const home = homeOf({ board }, c);
+      return board.reduce((sum, s, i) => sum + (LUCK[SPACES[s].name] || 0) * SOON[(i - home + 32) % 32], HEAD_START[c]);
+    });
+    return Math.max(...luck) - Math.min(...luck);
+  }
+  function fairBoard() {
+    let best, low = Infinity;
+    for (let i = 0; i < 3000 && low > RULES.fairBoard; i++) {
+      const board = shuffledBoard(), u = unfairness(board);
+      if (u < low) { low = u; best = board; }
+    }
+    return best;
+  }
+  const spaceAt = (g, i) => SPACES[g.board ? g.board[i] : i];
+  const homeOf = (g, char) => (g.board || PRINTED).findIndex(s => SPACES[s].char === char);
+
   /* ---------- setup ---------- */
-  // picks: [{name, char}], first: char of the player who starts (the youngest)
-  function createGame(picks, first) {
+  // picks: [{name, char}], first: char of the player who starts (the youngest), board: only to fix the layout, for tests
+  function createGame(picks, first, board) {
+    board = board || fairBoard();
     const players = CHAR_ORDER.filter(c => picks.some(p => p.char === c)).map((c, i) => {
       const res = {};
       RES.forEach(r => { res[r] = CHARACTERS[c].start[r] || 0; });
-      return { seat: i, char: c, name: picks.find(p => p.char === c).name, pos: CHARACTERS[c].home,
+      return { seat: i, char: c, name: picks.find(p => p.char === c).name, pos: homeOf({ board }, c),
         cash: RULES.startCash, res, done: [false, false], skip: 0, insured: false, seed: null };
     });
     const start = Math.max(0, players.findIndex(p => p.char === first));
-    const g = { players, supply: supplyFor(players.length), starter: start, turn: start, round: 1, stage: 'roll', dice: null, season: null,
+    const g = { players, board, supply: supplyFor(players.length), starter: start, turn: start, round: 1, stage: 'roll', dice: null, season: null,
       deck: shuffle(Object.keys(CARDS)), discard: [], card: null, pending: null, nextId: 1,
       trade: null, blockedRound: 0, move: null, winner: null, log: [] };
+    log(g, 'The board has been shuffled.');
     log(g, players[start].name + ' goes first.');
     rollSeason(g);
     return g;
@@ -128,7 +169,7 @@
   const marketValue = (g, b) => b.cash + Object.keys(b.res).reduce((s, r) => s + b.res[r] * price(g, r), 0);
 
   function goHome(g, p) {
-    p.pos = CHARACTERS[p.char].home;
+    p.pos = homeOf(g, p.char);
     log(g, p.name + ' cannot pay and goes back to their Home Zone (no salary).', 'bad');
   }
 
@@ -157,21 +198,22 @@
 
   // Moves clockwise, collecting salary whenever the Home Zone is passed or reached.
   function advance(g, p, steps) {
+    const home = homeOf(g, p.char);
     for (let i = 0; i < steps; i++) {
       p.pos = (p.pos + 1) % SPACES.length;
-      if (p.pos === CHARACTERS[p.char].home) { p.cash += RULES.salary; log(g, p.name + ' reaches home and collects ' + money(RULES.salary) + '.', 'good'); }
+      if (p.pos === home) { p.cash += RULES.salary; log(g, p.name + ' reaches home and collects ' + money(RULES.salary) + '.', 'good'); }
     }
   }
 
   function travelTo(g, p, to) {
-    log(g, p.name + ' travels to ' + SPACES[to].name + '.');
+    log(g, p.name + ' travels to ' + spaceAt(g, to).name + '.');
     advance(g, p, (to - p.pos + SPACES.length) % SPACES.length);
     land(g, p);
   }
 
   /* ---------- landing on a space ---------- */
   function land(g, p) {
-    const s = SPACES[p.pos];
+    const s = spaceAt(g, p.pos);
     switch (s.type) {
       case 'action': return drawCard(g, p);
       case 'home': {
@@ -242,7 +284,7 @@
 
   function askTravel(g, p) {
     ask(g, p, 'travel', 'Travel to any spot on the board.',
-      SPACES.map((s, i) => ({ v: i, label: s.name, space: i })).filter(o => o.v !== p.pos));
+      SPACES.map((_, i) => ({ v: i, label: spaceAt(g, i).name, space: i })).filter(o => o.v !== p.pos));
   }
 
   /* ---------- action cards ---------- */
@@ -409,20 +451,20 @@
   const free = g => g.winner === null && !g.pending && !(g.trade && g.trade.open);
   function bankList(g) {
     if (!free(g) || g.stage !== 'act' || g.blockedRound === g.round || !tradesLeft(g)) return [];
-    return SPACES[cur(g).pos].trade || [];
+    return spaceAt(g, cur(g).pos).trade || [];
   }
   // On a two-arrow space: once per turn, any 1 resource for 1 of the two shown. Swapping and selling to the
   // bank in the same turn is not allowed, or buying cheap and swapping into something dear would print money.
   function swapList(g) {
-    const s = SPACES[cur(g).pos];
+    const s = spaceAt(g, cur(g).pos);
     if (!free(g) || g.stage !== 'act' || g.blockedRound === g.round || g.swapped || g.sold || !s.trade || s.type === 'market') return [];
     return s.trade.filter(r => stock(g, r));
   }
   const canAfford = (p, cost) => Object.keys(cost).every(r => p.res[r] >= cost[r]);
-  function atClaimSpot(p) { return !!SPACES[p.pos].claim || p.pos === CHARACTERS[p.char].home; }
+  function atClaimSpot(g, p) { const s = spaceAt(g, p.pos); return !!s.claim || s.char === p.char; }
   function claimable(g) {
     const p = cur(g);
-    if (!free(g) || g.debt || g.stage !== 'act' || !atClaimSpot(p)) return [];
+    if (!free(g) || g.debt || g.stage !== 'act' || !atClaimSpot(g, p)) return [];
     return [0, 1].filter(i => !p.done[i] && canAfford(p, CHARACTERS[p.char].milestones[i].cost));
   }
 
@@ -515,7 +557,7 @@
         log(g, me.name + ' rolls ' + n + '.');
         advance(g, me, n);
         g.move = { id: g.nextId++, seat, from, to: me.pos };
-        log(g, me.name + ' lands on ' + SPACES[me.pos].name + '.');
+        log(g, me.name + ' lands on ' + spaceAt(g, me.pos).name + '.');
         land(g, me);
         return null;
       }
@@ -628,6 +670,6 @@
     return v;
   }
 
-  root.DD = { createGame, apply, bankList, swapList, tradesLeft, sellPrice, claimable, atClaimSpot, price, waitingFor, asked, owed, canPay, feels, describe, covers, stock, viewFor, setRng, land, cardEffects, log };
+  root.DD = { createGame, PRINTED, unfairness, spaceAt, homeOf, apply, bankList, swapList, tradesLeft, sellPrice, claimable, atClaimSpot, price, waitingFor, asked, owed, canPay, feels, describe, covers, stock, viewFor, setRng, land, cardEffects, log };
   if (typeof module !== 'undefined') module.exports = root.DD;
 })(typeof window !== 'undefined' ? window : globalThis);

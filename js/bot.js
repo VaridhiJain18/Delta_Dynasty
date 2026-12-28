@@ -39,12 +39,12 @@
     });
     return v;
   }
-  const homeCost = p => HOME_COST * typical * ((p.pos - CHARACTERS[p.char].home + SPACES.length) % SPACES.length) / SPACES.length;
+  const homeCost = (g, p) => HOME_COST * typical * ((p.pos - DD.homeOf(g, p.char) + SPACES.length) % SPACES.length) / SPACES.length;
   // My position, minus a little for how well the others are doing.
   function score(g, seat) {
     if (g.winner !== null) return g.winner === seat ? 1e6 : -1e6;
     const rest = g.players.filter(p => p.seat !== seat);
-    return worth(g.players[seat]) - (g.debt && g.debt.seat === seat ? homeCost(g.players[seat]) : 0) - 0.3 * rest.reduce((s, p) => s + worth(p), 0) / rest.length;
+    return worth(g.players[seat]) - (g.debt && g.debt.seat === seat ? homeCost(g, g.players[seat]) : 0) - 0.3 * rest.reduce((s, p) => s + worth(p), 0) / rest.length;
   }
 
   /* The game as this bot can know it. Everyone knows how many of each card are in hands. Those not in its own
@@ -131,7 +131,7 @@
     if (DD.canPay(g)) return { t: 'pay' };
     if (!g.debt.cash || g.swapped) return null;
     const loss = r => average[r] * SPARE - DD.sellPrice(g, r) + g.debt.cash;
-    const r = DD.bankList(g).filter(x => p.res[x] > need(p, x) && p.cash + DD.sellPrice(g, x) >= g.debt.cash && loss(x) < homeCost(p)).sort((a, b) => loss(a) - loss(b))[0];
+    const r = DD.bankList(g).filter(x => p.res[x] > need(p, x) && p.cash + DD.sellPrice(g, x) >= g.debt.cash && loss(x) < homeCost(g, p)).sort((a, b) => loss(a) - loss(b))[0];
     return r ? { t: 'bank', res: r, dir: 'sell' } : null;
   }
 
@@ -181,9 +181,9 @@
   function position(g, p, value) {
     const d = g.debt;
     if (!d || d.seat !== p.seat) return worth(p, value);
-    if (d.cash) return worth(p, value) - (p.cash >= d.cash ? d.cash : homeCost(p));
+    if (d.cash) return worth(p, value) - (p.cash >= d.cash ? d.cash : homeCost(g, p));
     const r = d.res.find(x => p.res[x] > 0);
-    if (!r) return worth(p, value) - homeCost(p);
+    if (!r) return worth(p, value) - homeCost(g, p);
     return worth(after(p, { cash: 0, res: (r === d.res[0] && d.reward) || {} }, { cash: 0, res: { [r]: 1 } }), value);
   }
   const ready = p => RES.every(r => p.res[r] >= need(p, r));

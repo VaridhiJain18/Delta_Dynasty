@@ -12,22 +12,17 @@ If someone refreshes, they keep their seat. If they close the tab, they can open
 
 ## Status
 
-The printed game, with bots added, bank rules reworked so nobody can make endless money, and a few spaces moved so all four characters have about the same chance. Resources are cards in limited supply, and hands are secret.
+The printed game, with bots added, bank rules reworked so nobody can make endless money, and a board that is shuffled for every game. Resources are cards in limited supply, and hands are secret.
 
 Bank prices swing hard between seasons, from 200k to 800k. Cloth, oxygen, faith and wood take the same four prices in a different order, and each is cheapest in its own character's season. Prices are in [js/data.js](js/data.js) under `SEASONS`.
 
-### Changes from the printed game
+### The board
 
-| Position | Printed | Now |
-|---|---|---|
-| City to Farm crossing | Smuggling Checkpoint | Government Subsidy |
-| Farm to Riverside crossing | Bridge Toll | Smuggling Checkpoint |
-| Riverside to Pagoda crossing | Temple Fortune | Bridge Toll |
-| Pagoda to City crossing | Government Subsidy | Temple Fortune |
-| Farm, before Farm Zone | Flooded Farms | Religious Blessing |
-| Pagoda, after Pagoda | Religious Blessing | Flooded Farms |
-| City, before Weaver Alley Home | Office Closed | School Visit |
-| City, after Weaver Alley Home | School Visit | Office Closed |
+Every game has its own board. The four districts swap places, the spaces inside each district are shuffled, and so are the four black crossings. Homes stay 8 spaces apart and the corners stay Action spaces.
+
+A good space helps whoever is likely to land on it soon after leaving home. So `LUCK` in [js/data.js](js/data.js) scores each space, and boards that favour a character too much are thrown out. About 1 shuffle in 350 passes, which leaves hundreds of millions of layouts. In 2,880 four-player bot games on 48 new boards, Weaver won 24%, Shrimp Farmer 24%, Fish Farmer 26% and Cham Teacher 26%. On a single board, chances are usually within about 3 points of 25%. If you change what a space does, its score may need changing too.
+
+### Changes from the printed game
 
 | Character | Printed | Now |
 |---|---|---|
@@ -35,8 +30,6 @@ Bank prices swing hard between seasons, from 200k to 800k. Cloth, oxygen, faith 
 | Cham Teacher starts with | 2 Docs, 2 Gold, 1 Faith | 2 Docs, 2 Food, 1 Faith |
 | Shrimp Farmer starts with | 2 Oxygen, 2 Food, 1 Wood | 1 Oxygen, 2 Food, 2 Wood |
 | Shrimp Farmer's Filter System | 3 Oxygen, 3 Gold, 2 Wood | 3 Oxygen, 3 Gold, 2 Food |
-
-Win rates in 1,080 four-player bot games: Weaver 26%, Shrimp Farmer 25%, Fish Farmer 21%, Cham Teacher 28%. The order of the spaces matters most: a good space helps whoever's home is just behind it. Check the win rates again after moving any.
 
 ### Limited cards and secret hands
 

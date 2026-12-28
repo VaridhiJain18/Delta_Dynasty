@@ -16,7 +16,9 @@ const reset = () => DD.setRng(rand);
 const dice = (...rolls) => DD.setRng(() => (rolls.length ? (rolls.shift() - 1) / 6 + 0.01 : rand()));
 const pick = a => a[Math.floor(rand() * a.length)];
 const CH = ['weaver', 'shrimp', 'fish', 'teacher'];
-const game = (n = 4) => { reset(); return DD.createGame(CH.slice(0, n).map(c => ({ name: c, char: c })), 'weaver'); };
+// Rule tests use the unshuffled board, where at() finds a space. Whole games get a shuffled one.
+const game = (n = 4, board = DD.PRINTED) => { reset(); return DD.createGame(CH.slice(0, n).map(c => ({ name: c, char: c })), 'weaver', board); };
+const shuffled = n => game(n, null);
 const set = (p, res) => RES.forEach(r => { p.res[r] = res[r] || 0; });
 const at = name => D.SPACES.findIndex(s => s.name === name);
 const choose = (g, v) => { const e = DD.apply(g, g.pending.seat, { t: 'choose', id: g.pending.id, v }); assert.strictEqual(e, null, e); };
@@ -46,9 +48,26 @@ const giveUp = ([g, p]) => { assert.ok(g.debt && g.debt.seat === 0, 'no debt'); 
 test('board matches the design', () => {
   assert.strictEqual(D.SPACES.length, 32);
   assert.strictEqual(Object.keys(D.CARDS).length, 20);
-  CH.forEach(c => assert.strictEqual(D.SPACES[D.CHARACTERS[c].home].char, c));
+  assert.deepStrictEqual(CH.map(c => DD.homeOf({ board: DD.PRINTED }, c)), [30, 6, 14, 22]);
   D.SEASONS.forEach(s => assert.deepStrictEqual(Object.keys(s.prices).sort(), [...RES].sort()));
   assert.deepStrictEqual(Object.keys(DD.cardEffects).sort(), Object.keys(D.CARDS).sort());
+});
+
+test('every game shuffles the board', () => {
+  const seen = new Set(), corner = new Set(); seed = 99;
+  for (let i = 0; i < 500; i++) {
+    const g = shuffled(4), S = Array.from({ length: 32 }, (_, k) => DD.spaceAt(g, k)); seen.add(String(g.board));
+    assert.ok(DD.unfairness(g.board) <= D.RULES.fairBoard, 'fair');
+    assert.deepStrictEqual([...g.board].sort((a, b) => a - b), DD.PRINTED, 'every space exactly once');
+    assert.deepStrictEqual(CH.map(c => DD.homeOf(g, c)).sort((a, b) => a - b), [6, 14, 22, 30]);
+    g.players.forEach(p => assert.ok(p.pos === DD.homeOf(g, p.char) && S[p.pos].char === p.char));
+    [0, 8, 16, 24].forEach(k => assert.strictEqual(S[k].type, 'action')); [4, 12, 20, 28].forEach(k => assert.strictEqual(S[k].zone, 'black'));
+    [5, 13, 21, 29].forEach(k => assert.strictEqual(new Set([0, 1, 2, 3, 4, 5, 6].map(j => S[(k + j) % 32].zone)).size, 1, 'districts stay whole'));
+    corner.add(DD.homeOf(g, 'weaver'));
+    const p = g.players[0], home = p.pos; p.pos = (home + 31) % 32; dice(1); DD.apply(g, 0, { t: 'roll' }); assert.ok(p.pos === home && p.cash === 1700 && p.res.cloth === 3);
+  }
+  assert.ok(seen.size === 500 && corner.size === 4);
+  assert.deepStrictEqual(Object.keys(D.LUCK).sort(), [...new Set(D.SPACES.filter(s => s.type !== 'action' && s.type !== 'home').map(s => s.name))].sort());
 });
 
 test('spaces that take something: resource, then fallback, then home', () => {
@@ -248,7 +267,7 @@ test('other players see that a card was stolen, not which', () => {
 test('bots do not look at hidden cards or cash', () => {
   let n = 0;
   for (let i = 0; i < 12; i++) {
-    seed = i * 331 + 7; const g = game(4);
+    seed = i * 331 + 7; const g = shuffled(4);
     while (g.winner === null && g.round < 25) {
       const s = DD.waitingFor(g);
       if (!g.pending && !g.debt && !g.trade) { // swap two rivals' hands and change their cash: the bot must act the same
@@ -393,7 +412,7 @@ test('nobody can drain a bot with small requests', () => {
 test('bots only offer deals that profit both sides', () => {
   let n = 0, yes = 0, can = 0;
   for (let i = 0; i < 40; i++) {
-    seed = i * 977 + 5; const g = game(4);
+    seed = i * 977 + 5; const g = shuffled(4);
     while (g.winner === null && g.round < 30) {
       const s = DD.waitingFor(g), a = Bot.decide(g, s, rand);
       if (a.t === 'offer') {
@@ -414,7 +433,7 @@ test('bots only offer deals that profit both sides', () => {
   let slowest = 0, offers = 0, turns = 0;
   for (let i = 0; i < 50; i++) {
     seed = i * 104729 + n;
-    const g = game(n), all = everything(g);
+    const g = shuffled(n), all = everything(g);
     let steps = 0;
     while (g.winner === null && g.round < 1000) {
       assert.ok(++steps < 40000, 'stuck');
@@ -457,7 +476,7 @@ test('each character wins about a quarter of four-player bot games', () => {
   const stats = {};
   for (let i = 0; i < 400; i++) {
     seed = i * 7919 + n;
-    let g = game(n), steps = 0; const all = everything(g);
+    let g = shuffled(n), steps = 0; const all = everything(g);
     while (g.winner === null && g.round < 5000) {
       assert.ok(++steps < 200000, 'stuck');
       const seat = DD.waitingFor(g), p = g.players[seat];

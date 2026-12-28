@@ -175,11 +175,20 @@
     return '<span class="icons">' + h + '</span>';
   }
   $('tiles').style.gridTemplate = TRACKS.map(t => t + 'fr').join(' ') + ' / ' + TRACKS.map(t => t + 'fr').join(' ');
-  $('tiles').insertAdjacentHTML('beforeend', SPACES.map((s, i) => {
-    const [r, c] = cell(i);
-    return '<button class="tile ' + s.zone + ' ' + s.type + '" data-space="' + i + '" style="grid-area:' + (r + 1) + '/' + (c + 1) + '" title="' + esc(s.name + ': ' + s.text) + '">' +
-      '<span class="tname">' + esc(s.name) + '</span>' + tileIcons(s) + '</button>';
-  }).join(''));
+  // Every game has its own board, so the tiles and the four districts in the middle are laid out when one starts.
+  let drawn = '';
+  function drawBoard(g) {
+    const key = String(g.board);
+    if (key === drawn) return;
+    drawn = key; info = null;
+    CHARS.forEach(c => { $('q-' + c).className = 'quad ' + c + ' ' + ['tr', 'br', 'bl', 'tl'][DD.homeOf(g, c) >> 3]; });
+    document.querySelectorAll('.tile').forEach(t => t.remove());
+    $('tiles').insertAdjacentHTML('beforeend', SPACES.map((_, i) => {
+      const s = DD.spaceAt(g, i), [r, c] = cell(i);
+      return '<button class="tile ' + s.zone + ' ' + s.type + '" data-space="' + i + '" style="grid-area:' + (r + 1) + '/' + (c + 1) + '" title="' + esc(s.name + ': ' + s.text) + '">' +
+        '<span class="tname">' + esc(s.name) + '</span>' + tileIcons(s) + '</button>';
+    }).join(''));
+  }
   $('tiles').onclick = e => {
     const b = e.target.closest('[data-space]');
     if (!b) return;
@@ -266,7 +275,7 @@
   function renderCentre() {
     const g = view.game;
     let html;
-    if (info !== null) html = '<b>' + esc(SPACES[info].name) + '</b><span>' + esc(SPACES[info].text) + '</span>';
+    if (info !== null) html = '<b>' + esc(DD.spaceAt(g, info).name) + '</b><span>' + esc(DD.spaceAt(g, info).text) + '</span>';
     else if (g.card) html = '<b>' + CARDS[g.card.id].name + '</b><span>' + esc(CARDS[g.card.id].text) + '</span>';
     else html = '<b>Action Cards</b><span>' + g.deck + ' left in the deck</span>';
     $('centre').className = info === null && !g.card ? 'back' : 'drawn';
@@ -283,6 +292,7 @@
       view.game = DD.viewFor(view.raw, covered ? [] : [me]);
     } else covered = false;
     const g = view.game, me = actor(), cur = g.players[g.turn];
+    drawBoard(g);
     if (g.move && g.move.id !== lastMoveId) info = null;
     placePawns(g);
     document.querySelectorAll('.tile.here').forEach(t => t.classList.remove('here'));
@@ -334,7 +344,7 @@
 
   function renderMove(g, me, cur) {
     const box = $('move'), w = g.players[DD.waitingFor(g)], d = g.pending;
-    const where = () => (g.stage === 'act' ? '<p class="where"><b>' + esc(SPACES[cur.pos].name) + '.</b> ' + esc(SPACES[cur.pos].text) + '</p>' : '');
+    const where = () => (g.stage === 'act' ? '<p class="where"><b>' + esc(DD.spaceAt(g, cur.pos).name) + '.</b> ' + esc(DD.spaceAt(g, cur.pos).text) + '</p>' : '');
     const btn = (label, a, cls) => '<button class="' + (cls || '') + '" data-act="' + esc(JSON.stringify(a)) + '">' + label + '</button>';
     let h = '';
     document.querySelectorAll('.tile.pick').forEach(t => t.classList.remove('pick'));
@@ -366,7 +376,7 @@
       if (d.kind === 'travel') {
         d.options.forEach(o => document.querySelector('[data-space="' + o.v + '"]').classList.add('pick'));
         h += '<p>Tap a space on the board, or pick one here:</p><select id="travelSel" aria-label="Destination">' +
-          d.options.map(o => '<option value="' + o.v + '">' + esc(o.label) + ' (' + { city: 'City', farm: 'Farm', river: 'Riverside', pagoda: 'Pagoda', black: 'Crossing' }[SPACES[o.v].zone] + ')</option>').join('') +
+          d.options.map(o => '<option value="' + o.v + '">' + esc(o.label) + ' (' + { city: 'City', farm: 'Farm', river: 'Riverside', pagoda: 'Pagoda', black: 'Crossing' }[DD.spaceAt(g, o.v).zone] + ')</option>').join('') +
           '</select><button data-travel="' + d.id + '">Go</button>';
       } else h += '<div class="opts">' + d.options.map(o => btn(o.res ? face(o.res) : esc(o.label), { t: 'choose', id: d.id, v: o.v }, o.res ? 'rc r-' + o.res : '')).join('') + '</div>';
     } else if (d) {
@@ -394,8 +404,8 @@
       const swap = DD.swapList(g), mine = RES.filter(r => cur.res[r]);
       if (swap.length && mine.length) h += '<div class="swapbox"><label>Swap 1 <select id="swapGive">' + mine.map(r => '<option value="' + r + '">' + RESOURCES[r] + '</option>').join('') + '</select> for</label>' +
         swap.map(r => '<button class="small" data-swap="' + r + '">' + chip(r) + ' 1 ' + (r === 'docs' ? 'Doc' : RESOURCES[r]) + '</button>').join('') + '<small>You can swap or sell to the bank this turn, not both.</small></div>';
-      if (g.stage === 'act' && SPACES[cur.pos].trade && g.blockedRound !== g.round) h += '<p>Bank trades left this turn: ' + DD.tradesLeft(g) + (g.swapped ? '. You swapped, so you can only buy.' : '') + '</p>';
-      if (g.stage === 'act' && DD.atClaimSpot(cur) && !g.debt && !DD.claimable(g).length) h += '<p>Milestones can be completed here once you have the resources.</p>';
+      if (g.stage === 'act' && DD.spaceAt(g, cur.pos).trade && g.blockedRound !== g.round) h += '<p>Bank trades left this turn: ' + DD.tradesLeft(g) + (g.swapped ? '. You swapped, so you can only buy.' : '') + '</p>';
+      if (g.stage === 'act' && DD.atClaimSpot(g, cur) && !g.debt && !DD.claimable(g).length) h += '<p>Milestones can be completed here once you have the resources.</p>';
     } else {
       h = '<h2>' + esc(cur.name) + '\u2019s turn</h2>' + where() + (g.debt ? '<p>' + esc(cur.name) + ' owes ' + esc(DD.owed(g.debt)) + '.</p>' : '') +
         (g.trade ? '<p>' + esc(cur.name) + ' offers ' + (g.trade.open ? 'everyone' : esc(w.name)) + ' ' + lot(g.trade.give) + ' for ' + lot(g.trade.get) + '</p>' + (g.trade.open ? '<div class="replies">' + replies(g, me) + '</div>' : '') : '');

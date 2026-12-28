@@ -34,7 +34,7 @@
     const pub = toText(await crypto.subtle.exportKey('raw', pair.publicKey)), peers = {}; // sender -> their public key
     const shared = async theirs => crypto.subtle.deriveKey({ name: 'ECDH', public: await crypto.subtle.importKey('raw', toBytes(theirs), { name: 'ECDH', namedCurve: 'P-256' }, false, []) },
       pair.privateKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-    const topic = 'delta-dynasty/2/' + Array.from((await sha('dd-topic-' + code)).slice(0, 12), b => b.toString(16).padStart(2, '0')).join('');
+    const topic = 'delta-dynasty/3/' + Array.from((await sha('dd-topic-' + code)).slice(0, 12), b => b.toString(16).padStart(2, '0')).join('');
     const seen = new Set();
     let closed = false;
     const live = new Set();
