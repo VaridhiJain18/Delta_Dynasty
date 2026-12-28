@@ -325,6 +325,12 @@ test('open offers', () => {
   g = start(); [1, 2, 3].forEach(s => { if (DD.asked(g).includes(s)) assert.strictEqual(DD.apply(g, s, Bot.decide(g, s, rand)), null); });
 });
 
+test('stored cards do not count as tradable', () => {
+  const g = game(4); g.players.forEach(p => { p.res.wood = 0; }); g.players[1].seed = 'wood'; g.players[2].res.docs = 2;
+  const v = DD.viewFor(g, [0]);
+  assert.ok(v.inHands.wood === 0 && v.bank.wood === v.supply.wood - 1 && v.inHands.docs >= 2 && v.players[1].seed === 'hidden');
+});
+
 test('milestones and winning', () => {
   const g = game(), p = g.players[0];
   set(p, { cloth: 6, gold: 6, docs: 2, faith: 2 });
@@ -439,7 +445,7 @@ test('each character wins about a quarter of four-player bot games', () => {
   for (let i = 0; i < games; i++) {
     seed = i * 15485863 + 11; reset();
     const g = DD.createGame(CH.map(c => ({ name: c, char: c })), CH[i % 4]);
-    while (g.winner === null) { const s = DD.waitingFor(g); DD.apply(g, s, Bot.decide(g, s, rand)); }
+    while (g.winner === null) { const s = DD.waitingFor(g); assert.strictEqual(DD.apply(g, s, Bot.decide(g, s, rand)), null); }
     const c = g.players[g.winner].char; wins[c] = (wins[c] || 0) + 1;
   }
   console.log('   wins in ' + games + ' games ' + JSON.stringify(wins));

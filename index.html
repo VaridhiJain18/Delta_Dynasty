@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@400;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=7">
+<link rel="stylesheet" href="styles.css?v=8">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -87,7 +87,7 @@
     <h2>Offer a trade</h2>
     <label>With <select id="tradeTo"></select></label>
     <p id="openNote" class="note">Everyone can say yes or no. If more than one says yes, you pick who to trade with.</p>
-    <div class="cols"><fieldset><legend>You give</legend><p id="giveCash" class="note"></p><div id="give"></div></fieldset><fieldset><legend id="getTitle">You ask for</legend><p class="note">You can&rsquo;t see their cards, so they may not have it. Greyed-out cards are ones no other player has.</p><div id="get"></div></fieldset></div>
+    <div class="cols"><fieldset><legend>You give</legend><p id="giveCash" class="note"></p><div id="give"></div></fieldset><fieldset><legend id="getTitle">You ask for</legend><p class="note">You can&rsquo;t see their cards, so they may not have it. Greyed-out cards are ones no other player has in hand.</p><div id="get"></div></fieldset></div>
     <div class="opts"><button>Send offer</button><button type="button" class="quiet" id="tradeCancel">Cancel</button></div>
   </form>
 </dialog>
@@ -106,7 +106,7 @@
   <p>Prices swing hard every 2 rounds, when the season dice is rolled: the same resource can cost 200k in one season and 800k in another. Your own bonus resource is cheapest in the season that matches your colour. Buy when it is cheap, and trade with other players when it is not.</p>
   <h3>Cards and secrets</h3>
   <p id="supplyRule"></p>
-  <p>Only you can see your cards and cash. Everyone can see what the bank has left, so you can work out how many of each card are in other players&rsquo; hands, but not whose. When a card is stolen or gifted, only the two players involved see which one it was. If you can&rsquo;t pay rent, everyone sees how much cash you have, so they can decide whether to help. Hands are shown when someone wins.</p>
+  <p>Only you can see your cards and cash. Everyone can see what the bank has left, so you can work out how many of each card are in other players&rsquo; hands, but not whose. Cards in the Seed Bank can&rsquo;t be traded, so the trade window greys out a card that is only there. When a card is stolen or gifted, only the two players involved see which one it was. If you can&rsquo;t pay rent, everyone sees how much cash you have, so they can decide whether to help. Hands are shown when someone wins.</p>
   <h3>Open offers</h3>
   <p>An open offer goes to every player at once, and each says yes or no. You can trade with anyone who said yes, without waiting for the rest. If everyone has answered and only one said yes, the trade happens by itself. The bank, swaps and milestones wait until you trade or cancel.</p>
   <h3>Bots</h3>
@@ -125,11 +125,11 @@
 <div id="toast" role="alert" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.18.1/dist/mqtt.min.js" integrity="sha384-gf4djWDygxMaQPbjYqXMQ5debULwSwvKASjpxbwePfeJXOWp/h4naSWT4LEX5FwM" crossorigin="anonymous"></script>
-<script src="js/data.js?v=7"></script>
-<script src="js/engine.js?v=7"></script>
-<script src="js/bot.js?v=7"></script>
-<script src="js/net.js?v=7"></script>
-<script src="js/room.js?v=7"></script>
-<script src="js/ui.js?v=7"></script>
+<script src="js/data.js?v=8"></script>
+<script src="js/engine.js?v=8"></script>
+<script src="js/bot.js?v=8"></script>
+<script src="js/net.js?v=8"></script>
+<script src="js/room.js?v=8"></script>
+<script src="js/ui.js?v=8"></script>
 </body>
 </html>

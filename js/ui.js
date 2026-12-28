@@ -448,11 +448,11 @@
     drawTrade();
     $('trade').showModal();
   }
-  // Your side is limited to your hand. Theirs is limited only to cards nobody can see, since you don't know who has them.
-  // Cards in someone else's Seed Bank count as possible, because greying them out would give the secret away.
+  // Your side is limited to your hand. Theirs is limited to what the others hold between them, since you don't know who
+  // has what. Cards in the Seed Bank don't count: nobody can trade those.
   function tradeLimit(id, r) {
     const g = view.game, p = g.players[g.turn];
-    return id === 'give' ? p.res[r] : Math.max(0, g.supply[r] - DD.stock(g, r) - p.res[r] - (p.seed === r ? 1 : 0));
+    return id === 'give' ? p.res[r] : Math.max(0, g.inHands[r] - p.res[r]);
   }
   function drawTrade() {
     const to = $('tradeTo').value;

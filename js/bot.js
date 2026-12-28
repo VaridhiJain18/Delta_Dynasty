@@ -47,15 +47,16 @@
     return worth(g.players[seat]) - (g.debt && g.debt.seat === seat ? homeCost(g.players[seat]) : 0) - 0.3 * rest.reduce((s, p) => s + worth(p), 0) / rest.length;
   }
 
-  /* The game as this bot can know it. Cards that are neither in the bank nor in its own hand belong to the other
-     players, and it guesses each is with whoever needs it most, starting with anyone one milestone from winning. */
+  /* The game as this bot can know it. Everyone knows how many of each card are in hands. Those not in its own
+     belong to the other players, and it guesses each is with whoever needs it most, starting with anyone one milestone from winning. */
   function imagine(g, seat) {
     const c = JSON.parse(JSON.stringify(g)), d = c.pending, x = (d && d.ctx) || {}, t = c.trade, debt = c.debt;
     const rest = c.players.filter(p => p.seat !== seat), looking = d && (d.kind === 'steal' ? x.from : d.kind === 'hostileTake' ? x.to : -1);
     const pool = {}, sure = {};
     RES.forEach(r => { pool[r] = 0; });
     rest.forEach(p => {
-      if (p.seed) { pool[p.seed]++; p.seed = null; }
+      // Stored cards cannot be traded or used, so they are out of the game here: in nobody's hand and not in the bank.
+      if (p.seed) { if (c.supply) c.supply[p.seed]--; p.seed = null; }
       const real = p.res, known = sure[p.seat] = {};
       RES.forEach(r => { pool[r] += real[r]; });
       if (p.seat === looking) RES.forEach(r => { known[r] = real[r]; }); // their hand is on the table for this choice

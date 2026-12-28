@@ -618,7 +618,9 @@
     const v = JSON.parse(JSON.stringify(Object.assign({}, g, { deck: g.deck.length, discard: g.discard.length })));
     delete v.goodwill;
     v.bank = {}; v.supply = g.supply || supplyFor(g.players.length);
-    RES.forEach(r => { v.bank[r] = stock(g, r); });
+    // How many of each card are in hands, so everyone can tell what can be traded. Stored seeds are not.
+    v.inHands = {};
+    RES.forEach(r => { v.bank[r] = stock(g, r); v.inHands[r] = g.players.reduce((s, p) => s + p.res[r], 0); });
     v.players.forEach(p => { if (!sees(p.seat)) { p.cash = null; p.res = null; if (p.seed) p.seed = 'hidden'; } });
     const d = v.pending;
     if (d) { if (sees(d.seat)) delete d.ctx; else v.pending = { id: d.id, seat: d.seat, kind: d.kind }; }
