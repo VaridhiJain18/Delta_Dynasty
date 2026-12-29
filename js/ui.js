@@ -172,7 +172,7 @@
             (isHost ? '<button class="small quiet" data-bot="' + slot + '">Add bot</button>' : '')) + '</footer>';
       };
       return '<article class="card ' + c + '"><h3>' + PAWN[c] + ' ' + C.name + '</h3><p>' + esc(C.story) + '</p>' +
-        '<p><b>Starts with</b> ' + costs(C.start) + '</p>' +
+        '<p><b>Starts with</b> ' + costs(DD.startOf(c, view.options.goal)) + '</p>' +
         '<p><b>Home bonus</b> +1 ' + RESOURCES[C.bonus] + '</p>' +
         DD.milestones({ char: c, team }).map(m => '<p><b>' + m.name + '</b> ' + costs(m.cost) + '</p>').join('') + slots.filter(s => DD.charOf(s) === c).map(take).join('') + '</article>';
     }).join('');
@@ -432,7 +432,7 @@
       box.className = p.char;
       const mate = DD.mateOf(g, p);
       h = '<h2>' + esc(p.name) + (mate ? ' and ' + esc(mate.name) + ' win!' : ' wins!') + '</h2><p>' + (g.goal === 1 ? 'First milestone' : 'Both milestones') + ' completed in ' + g.round + (g.round === 1 ? ' round.' : ' rounds.') + '</p>' +
-        (view.local ? '<button data-leave2>Back to start</button>' : room.isHost ? '<button data-lobby>Play again</button>' : '<p>The host can start another game.</p>');
+        (view.local ? '<button data-leave2>Play again</button>' : room.isHost ? '<button data-lobby>Play again</button>' : '<p>The host can start another game.</p>');
       box.innerHTML = h;
       return;
     }
@@ -520,7 +520,7 @@
     else if (b.dataset.travel) act({ t: 'choose', id: +b.dataset.travel, v: +$('travelSel').value });
     else if (b.dataset.seat) room.send({ t: 'seat', char: b.dataset.seat });
     else if ('lobby' in b.dataset) room.send({ t: 'lobby' });
-    else if ('leave2' in b.dataset) leave();
+    else if ('leave2' in b.dataset) { leave(); $('localForm').parentNode.open = true; $('localForm').scrollIntoView(); }
     else if ('trade' in b.dataset) openTrade();
   });
 

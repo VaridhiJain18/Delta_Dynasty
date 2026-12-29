@@ -16,6 +16,7 @@
   const doubled = {};
   CHAR_ORDER.forEach(c => { doubled[c] = CHARACTERS[c].milestones.map(m => ({ name: m.name, cost: Object.keys(m.cost).reduce((o, r) => { o[r] = 2 * m.cost[r]; return o; }, {}) })); });
   const milestones = p => (p.team ? doubled[p.char] : CHARACTERS[p.char].milestones);
+  const startOf = (c, goal) => CHARACTERS[c][goal === 1 ? 'quick' : 'start'];
   // Why these slots cannot start a game, or null.
   function cannotStart(slots, mode) {
     if (slots.length < 2) return 'You need at least 2 players.';
@@ -118,7 +119,7 @@
     const board = (opts && opts.board) || (big ? fairBigBoard(chars) : fairBoard());
     const players = slots.map((slot, i) => {
       const res = {}, c = charOf(slot);
-      RES.forEach(r => { res[r] = CHARACTERS[c].start[r] || 0; });
+      RES.forEach(r => { res[r] = startOf(c, goal)[r] || 0; });
       return { seat: i, slot, char: c, goal, team: mode === 'teams', name: picks.find(p => p.char === slot).name, pos: homeOf({ board }, c),
         cash: RULES.startCash, res, done: [false, false], skip: 0, insured: false, seed: null };
     });
@@ -742,6 +743,6 @@
     return v;
   }
 
-  root.DD = { createGame, PRINTED, bigBoard, unfairness, slotsFor, charOf, milestones, cannotStart, mateOf, sameSide, together, sizeOf, spaceAt, homeOf, apply, bankList, swapList, tradesLeft, sellPrice, claimable, atClaimSpot, price, waitingFor, asked, owed, canPay, feels, describe, covers, stock, viewFor, setRng, land, cardEffects, log };
+  root.DD = { createGame, PRINTED, bigBoard, unfairness, slotsFor, charOf, milestones, startOf, cannotStart, mateOf, sameSide, together, sizeOf, spaceAt, homeOf, apply, bankList, swapList, tradesLeft, sellPrice, claimable, atClaimSpot, price, waitingFor, asked, owed, canPay, feels, describe, covers, stock, viewFor, setRng, land, cardEffects, log };
   if (typeof module !== 'undefined') module.exports = root.DD;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -48,18 +48,29 @@ Each of the eight districts has 5 spaces: an Action space, a home, its named zon
 | Goldsmith | 2 Gold, 1 Faith, 1 Doc, 1 Food | Gold | Wedding Orders: 4 Gold, 2 Faith, 2 Cloth<br>Family Workshop: 4 Gold, 2 Faith, 2 Docs |
 | Market Seller | 2 Fruit, 2 Gold, 1 Wood | Fruit | Bigger Boat: 3 Fruit, 3 Gold, 2 Wood<br>Fruit Orchard: 3 Fruit, 3 Gold, 2 Food |
 
-`LUCK_BIG` scores the big board's spaces, and each board is improved with swaps until it favours nobody too much. How often each character won in bot games:
+`LUCK_BIG` scores the big board's spaces, and each board is improved with swaps until it favours nobody too much.
 
-| Game | Games | Fair share | Lowest | Highest |
-|---|---|---|---|---|
-| 8 villagers, both milestones | 360 | 12.5% | Fish Farmer 9% | Rice Farmer 15% |
-| 5 villagers, both milestones | 360 | 20% | Weaver 12% | Cham Teacher 25% |
-| 8 villagers, first milestone | 360 | 12.5% | Rice Farmer 9% | Goldsmith 18% |
-| 8 rivals, both milestones | 240 | 12.5% each | Weaver 11% | Fish Farmer 16% |
-| 8 in teams, both milestones | 240 | 25% per team | Cham Teacher 21% | Fish Farmer 30% |
-| 8 in teams, first milestone | 240 | 25% per team | Cham Teacher 13% | Fish Farmer 34% |
+### Games to the first milestone
 
-With this few games, several points of each gap are chance. Games to the first milestone last about 3 to 5 rounds with 8 players, so luck and the characters' starting cards matter more. Games to both last about 18 to 26.
+These last only about 3 to 5 rounds, so the opening hand matters a lot. Everyone gets a different hand for them, `quick` in [js/data.js](js/data.js): 1 of their bonus card, 2 Gold and 1 of each other card their milestones need. Goldsmith gets a little less and Market Seller a little more.
+
+### Balance
+
+How often each character won in bot games:
+
+| Game | To win | Games | Fair share | Lowest | Highest |
+|---|---|---|---|---|---|
+| Original 4 villagers | First | 600 | 25% | Cham Teacher 23% | Weaver 27% |
+| 5 villagers, any mix | First | 480 | 20% | Market Seller 15% | Weaver 25% |
+| 8 villagers | First | 480 | 12.5% | Shrimp Farmer 9% | Rice Farmer 16% |
+| 8 rivals | First | 240 | 12.5% | Cham Teacher 9% | Weaver 17% |
+| 8 in teams | First | 240 | 25% per team | Shrimp Farmer 22% | Weaver 28% |
+| 5 villagers, any mix | Both | 360 | 20% | Weaver 12% | Cham Teacher 25% |
+| 8 villagers | Both | 360 | 12.5% | Fish Farmer 9% | Rice Farmer 15% |
+| 8 rivals | Both | 240 | 12.5% | Weaver 11% | Fish Farmer 16% |
+| 8 in teams | Both | 240 | 25% per team | Cham Teacher 21% | Fish Farmer 30% |
+
+With this few games, several points of each gap are chance. The original four to both milestones are covered under "The board". Other sizes have not been measured for balance, only checked that they always finish.
 
 ### Changes from the printed game
 

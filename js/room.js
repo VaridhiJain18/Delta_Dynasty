@@ -52,7 +52,10 @@
       const seats = (kind[0] === 'a' && !room.local ? asked : [w]).filter(s => !botAt(s)), mine = kind === 'turn' + turn;
       if (!clock || clock.turn !== turn) clock = { turn, turnLeft: total, moved: g.move && g.move.id };
       if (clock.kind !== kind) {
-        if (clock.mine && clock.until) clock.turnLeft = Math.max(PAUSED_MS, clock.until - now);
+        if (clock.mine && clock.until) {
+          clock.turnLeft = Math.max(0, clock.until - now);
+          if (clock.turnLeft < PAUSED_MS && !clock.eased) { clock.turnLeft = PAUSED_MS; clock.eased = true; } // once per turn, so offers can't stretch it
+        }
         clock.kind = kind; clock.mine = mine;
         clock.left = mine ? clock.turnLeft : total;
         clock.hold = room.local && room.players.filter(p => !p.bot).length > 1; // on one device, wait until the cards are shown

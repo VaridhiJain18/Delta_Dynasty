@@ -38,13 +38,14 @@
       prices: { gold: 300, docs: 200, food: 600, cloth: 800, oxygen: 400, wood: 200, faith: 300, fruit: 300 } }
   ];
 
-  /* Listed in turn order. The first four live on the small board of 32 spaces. If there are more than four different
+  /* start is the usual opening hand. quick is the one for games to the first milestone: everyone is 3 to 5 cards away.
+     Listed in turn order. The first four live on the small board of 32 spaces. If there are more than four different
      villagers, or any of the other four, the game uses the big board of 40 spaces with all eight districts. */
   const CHARACTERS = {
     weaver: {
       name: 'Brocade Weaver', zone: 'city', bonus: 'cloth',
       story: 'You are a Cambodian War refugee now living in Chau Doc. You have built life from craft. You weave and sell clothes, scarves and fabrics to tourists.',
-      start: { cloth: 2, gold: 2, food: 1 },
+      start: { cloth: 2, gold: 2, food: 1 }, quick: { cloth: 1, gold: 2, docs: 1, faith: 1 },
       milestones: [
         { name: 'Upgrade House', cost: { cloth: 3, gold: 3, docs: 2 } },
         { name: 'Dye Workshop', cost: { cloth: 3, gold: 3, faith: 2 } }]
@@ -52,7 +53,7 @@
     shrimp: {
       name: 'Shrimp Farmer', zone: 'farm', bonus: 'oxygen',
       story: 'You run both traditional and industrial shrimp farms. You struggle with salinity, climate change and erosion. You constantly monitor dyke systems and water levels.',
-      start: { oxygen: 1, food: 2, wood: 2 },
+      start: { oxygen: 1, food: 2, wood: 2 }, quick: { oxygen: 1, gold: 2, docs: 1, food: 1 },
       milestones: [
         { name: 'Farm Expansion', cost: { oxygen: 3, gold: 3, docs: 2 } },
         { name: 'Filter System', cost: { oxygen: 3, gold: 3, food: 2 } }]
@@ -60,7 +61,7 @@
     fish: {
       name: 'Fish Farmer', zone: 'river', bonus: 'wood',
       story: 'You fled Cambodia during the Civil War. Now you\u2019re a fish farmer in Chau Doc, battling rising tides and bureaucratic barriers. You depend on the Mekong River for your life.',
-      start: { gold: 3, wood: 1, docs: 1 },
+      start: { gold: 3, wood: 1, docs: 1 }, quick: { wood: 1, gold: 2, docs: 1, faith: 1 },
       milestones: [
         { name: 'Boat Permit', cost: { wood: 3, gold: 3, docs: 2 } },
         { name: 'Floating Dock', cost: { wood: 3, gold: 3, faith: 2 } }]
@@ -68,7 +69,7 @@
     teacher: {
       name: 'Cham Teacher', zone: 'pagoda', bonus: 'faith',
       story: 'You dedicate most of your time to teaching Cham children English and religion. Having grown up enduring starvation during the war, you are a self-taught, passionate advocate for the preservation of Cham culture through education.',
-      start: { docs: 2, food: 2, faith: 1 },
+      start: { docs: 2, food: 2, faith: 1 }, quick: { faith: 1, gold: 2, food: 1, wood: 1 },
       milestones: [
         { name: 'Village School', cost: { faith: 3, gold: 3, food: 2 } },
         { name: 'Language Library', cost: { faith: 3, gold: 3, wood: 2 } }]
@@ -76,7 +77,7 @@
     rice: {
       name: 'Rice Farmer', zone: 'paddy', bonus: 'food',
       story: 'You grow rice on the flood plain. The yearly flood feeds your fields and can also wash them away, so you watch the dykes and the sky.',
-      start: { food: 2, wood: 1, oxygen: 1, cloth: 1 },
+      start: { food: 2, wood: 1, oxygen: 1, cloth: 1 }, quick: { food: 1, gold: 2, wood: 1, oxygen: 1 },
       milestones: [
         { name: 'Strong Dykes', cost: { food: 3, gold: 3, wood: 2 } },
         { name: 'Rice Mill', cost: { food: 3, gold: 3, oxygen: 2 } }]
@@ -84,7 +85,7 @@
     trader: {
       name: 'Border Trader', zone: 'border', bonus: 'docs',
       story: 'You carry goods across the Cambodian border every day. Your living depends on papers, patience and knowing what is scarce on the other side.',
-      start: { docs: 2, gold: 1, cloth: 1, oxygen: 1 },
+      start: { docs: 2, gold: 1, cloth: 1, oxygen: 1 }, quick: { docs: 1, gold: 2, oxygen: 1, cloth: 1 },
       milestones: [
         { name: 'Trading Licence', cost: { docs: 3, gold: 3, oxygen: 2 } },
         { name: 'Warehouse', cost: { docs: 3, gold: 3, cloth: 2 } }]
@@ -92,7 +93,7 @@
     goldsmith: {
       name: 'Goldsmith', zone: 'jewel', bonus: 'gold',
       story: 'You make wedding jewellery in a small family workshop. When the harvest is good everyone marries, and when it fails they sell their gold back to you.',
-      start: { gold: 2, faith: 1, docs: 1, food: 1 },
+      start: { gold: 2, faith: 1, docs: 1, food: 1 }, quick: { gold: 1, faith: 1, docs: 1, cloth: 1, food: 1 },
       milestones: [
         { name: 'Wedding Orders', cost: { gold: 4, faith: 2, cloth: 2 } },
         { name: 'Family Workshop', cost: { gold: 4, faith: 2, docs: 2 } }]
@@ -100,7 +101,7 @@
     seller: {
       name: 'Market Seller', zone: 'float', bonus: 'fruit',
       story: 'You sell fruit from your boat at the floating market. You are on the water before sunrise, with your goods tied to a pole for everyone to see.',
-      start: { fruit: 2, gold: 2, wood: 1 },
+      start: { fruit: 2, gold: 2, wood: 1 }, quick: { fruit: 2, gold: 2, food: 1 },
       milestones: [
         { name: 'Bigger Boat', cost: { fruit: 3, gold: 3, wood: 2 } },
         { name: 'Fruit Orchard', cost: { fruit: 3, gold: 3, food: 2 } }]

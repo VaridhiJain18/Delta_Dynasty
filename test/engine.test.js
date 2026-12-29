@@ -227,6 +227,7 @@ test('prices are volatile, and only the season favours a character', () => {
     assert.deepStrictEqual(D.SEASONS.map(s => s.prices[r]).sort(), D.SEASONS.map(s => s.prices[own[0]]).sort());
     assert.ok(D.SEASONS.every(s => s.char === CH[i] || s.prices[r] > D.SEASONS.find(x => x.char === CH[i]).prices[r]), r + ' is cheapest in its own season');
   });
+  Object.values(D.CHARACTERS).forEach((C, i) => { const away = Math.min(...C.milestones.map(m => RES.reduce((s, r) => s + Math.max(0, (m.cost[r] || 0) - (C.quick[r] || 0)), 0))); assert.ok(i < 4 ? away === 4 : away >= 3 && away <= 5, C.name); });
   Object.keys(D.CHARACTERS).forEach(c => assert.strictEqual(Object.values(D.CHARACTERS[c].start).reduce((a, b) => a + b), 5));
 });
 
@@ -640,6 +641,12 @@ test('settings and the turn timer', () => {
     assert.ok(view.clock.hold && view.clock.seats[0] === 1 && view.clock.left === 20000); r.send({ t: 'reveal' }); pass(20100);
     assert.ok(!view.game.trade && view.game.turn === 0 && view.clock.left === 8000, 'declined, and 8 seconds are left'); r.send({ t: 'reveal' }); pass(9000 + 6 * 190);
     assert.ok(view.game.turn === 1 || view.clock.seats[0] === 1, 'turn over');
+    // Offers near the end of a turn give back 5 seconds once, not every time.
+    r = start([{ name: 'A', char: 'weaver' }, { name: 'B', char: 'fish' }], { timer: 15 }); r.send({ t: 'start' }); r.send({ t: 'reveal' }); pass(13000);
+    [5000, 3000].forEach(left => {
+      r.send({ t: 'act', char: 'weaver', a: { t: 'offer', to: 1, give: { cash: 10 }, get: { cash: 5 } } }); r.send({ t: 'reveal' });
+      r.send({ t: 'act', char: 'fish', a: { t: 'answer', id: view.game.trade.id, yes: false } }); assert.strictEqual(view.clock.left, left); r.send({ t: 'reveal' }); pass(2000);
+    });
     r = start([{ name: 'A', char: 'weaver' }, { name: 'B', char: 'fish' }], {}); r.send({ t: 'start' }); pass(1e7); assert.ok(!view.clock && view.game.stage === 'roll', 'unlimited');
   });
 });
