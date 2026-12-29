@@ -2,7 +2,10 @@
 (function () {
   const { RULES, RESOURCES, SEASONS, CHARACTERS, SPACES, CARDS, money: vnd } = DDData;
   const RES = Object.keys(RESOURCES), CHARS = Object.keys(CHARACTERS);
-  const PAWN = { weaver: '\u{1F9F6}', shrimp: '\u{1F990}', fish: '\u{1F41F}', teacher: '\u{1F4D6}' };
+  const PAWN = { weaver: '\u{1F9F6}', shrimp: '\u{1F990}', fish: '\u{1F41F}', teacher: '\u{1F4D6}', rice: '\u{1F33E}', trader: '\u{1F4E6}', goldsmith: '\u{1F48D}', seller: '\u{1F96D}' };
+  const ZONES = { city: 'City', farm: 'Farm', river: 'Riverside', pagoda: 'Pagoda', black: 'Crossing', paddy: 'Rice Fields', border: 'Border', jewel: 'Gold Street', float: 'Floating Market' };
+  const inGame = g => RES.filter(r => g.supply[r]); // Fruit is only on the big board
+  const second = slot => (slot.endsWith('2') ? ' second' : '');
   const GLYPH = { action: '\u26A0\uFE0F', market: '\u{1F6D2}', skip: '\u{1F37A}', travel: '\u{1F9ED}', seedbank: '\u{1F331}', temple: '\u{1F3B2}', insurance: '\u{1F6E1}\uFE0F' };
   const PIPS = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
   const die = n => '<span class="die" role="img" aria-label="Rolled ' + n + '">' + [0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => '<i' + (PIPS[n].includes(i) ? ' class="on"' : '') + '></i>').join('') + '</span>';
@@ -35,6 +38,21 @@
     ['home', 'lobby', 'game'].forEach(s => { $(s).hidden = s !== screen; });
   }
 
+  /* ---------- settings chosen before every game ---------- */
+  const SETTINGS = {
+    mode: ['Players', { villagers: 'Different villagers', rivals: 'Two rivals per character', teams: 'Teams of two' }],
+    goal: ['To win, complete', { 2: 'Both milestones', 1: 'The first milestone' }],
+    timer: ['Turn timer', { 0: 'Unlimited', 15: '15 seconds', 20: '20 seconds', 30: '30 seconds' }]
+  };
+  const MODE_NOTE = {
+    villagers: 'Everyone plays a different villager. With more than 4 players, or any of the four new villagers, the game uses a bigger board.',
+    rivals: 'Up to 2 players per character. They share a home, split its rent, and race each other to the same milestones.',
+    teams: 'Partners share a character and milestones, and see each other\u2019s cards. Team milestones cost double, paid from both hands. Needs 4, 6 or 8 players.'
+  };
+  const settingsHtml = (o, off) => Object.keys(SETTINGS).map(k => '<fieldset class="setting"><legend>' + SETTINGS[k][0] + '</legend>' + DDRoom.OPTIONS[k].map(v =>
+    '<button type="button" data-opt="' + k + '" data-value="' + v + '" aria-pressed="' + (o[k] === v) + '"' + (off ? ' disabled' : '') + '>' + SETTINGS[k][1][v] + '</button>').join('') + '</fieldset>').join('') + '<p class="note">' + MODE_NOTE[o.mode] + '</p>';
+  const picked = b => ({ key: b.dataset.opt, value: b.dataset.opt === 'mode' ? b.dataset.value : +b.dataset.value });
+
   /* ---------- connecting ---------- */
   const common = () => ({ me: session.cid, name: session.name, onView, onError: e => { busy = 0; toast(e); if (view && view.game) renderGame(); }, onStatus });
 
@@ -43,7 +61,7 @@
     $('status').textContent = text; $('status').hidden = !text;
   }
   function host(saved) {
-    room = DDRoom.createHost(Object.assign(common(), { saved }));
+    room = DDRoom.createHost(Object.assign(common(), { saved, options: localOpts }));
     session.code = room.code; session.role = 'host'; keep();
     history.replaceState(null, '', '#' + room.code);
   }
@@ -75,7 +93,7 @@
 
   /* ---------- home ---------- */
   function renderHome() {
-    show('home');
+    show('home'); renderLocal();
     document.title = 'Delta Dynasty';
     const code = location.hash.slice(1).toUpperCase();
     $('name').value = session.name || '';
@@ -98,9 +116,25 @@
     if (!/^[A-Z2-9]{6}$/.test(code)) return toast('Room codes have 6 letters and numbers.');
     if (takeName()) guest(code);
   };
-  $('localForm').innerHTML = CHARS.map(c => '<div class="seat ' + c + '"><span>' + PAWN[c] + ' ' + CHARACTERS[c].name +
-    '</span><input name="' + c + '" maxlength="16" placeholder="Not playing" aria-label="' + CHARACTERS[c].name + ' player name">' +
-    '<label><input type="checkbox" name="bot-' + c + '"> Bot</label></div>').join('') + '<button>Start on this device</button>';
+  // Your last settings are kept on this device.
+  const localOpts = Object.assign({ mode: 'villagers', goal: 2, timer: 0 }, (() => { try { return JSON.parse(localStorage.getItem('dd-settings')); } catch (e) { return {}; } })());
+  const keepOpts = o => { try { localStorage.setItem('dd-settings', JSON.stringify(o)); } catch (e) { /* private mode */ } };
+  function renderLocal() {
+    const f = $('localForm'), old = [...f.querySelectorAll('.seat')].map(s => ({ name: s.querySelector('input').value, bot: s.querySelector('[type=checkbox]').checked }));
+    const order = DD.slotsFor(localOpts.mode);
+    f.innerHTML = '<div class="settings">' + settingsHtml(localOpts) + '</div>' + order.map((c, i) => {
+      const char = DD.charOf(c), o = old[i] || { name: '', bot: false }, label = CHARACTERS[char].name + (localOpts.mode === 'villagers' ? '' : c === char ? ' 1' : ' 2');
+      return '<div class="seat ' + char + '"><span>' + PAWN[char] + ' ' + label + '</span><input name="' + c + '" maxlength="16" placeholder="' + (o.bot ? DDBot.NAMES[c] : 'Not playing') + '" aria-label="' + label + ' player name"' + (o.bot ? ' disabled' : '') + ' value="' + esc(o.name) + '">' +
+        '<label><input type="checkbox" name="bot-' + c + '"' + (o.bot ? ' checked' : '') + '> Bot</label></div>';
+    }).join('') + '<button>Start on this device</button>';
+  }
+  $('localForm').onclick = e => {
+    const b = e.target.closest('[data-opt]');
+    if (!b) return;
+    const { key, value } = picked(b);
+    localOpts[key] = value; keepOpts(localOpts); renderLocal();
+    $('localForm').querySelector('[data-opt="' + key + '"][data-value="' + value + '"]').focus();
+  };
   $('localForm').onchange = e => {
     if (e.target.type !== 'checkbox') return;
     const field = $('localForm').elements[e.target.name.slice(4)];
@@ -111,10 +145,12 @@
   $('localForm').onsubmit = e => {
     e.preventDefault();
     const f = e.target.elements;
-    const list = CHARS.map(c => ({ char: c, name: f[c].value.trim(), bot: f['bot-' + c].checked })).filter(p => p.name || p.bot);
+    const list = DD.slotsFor(localOpts.mode).map(c => ({ char: c, name: f[c].value.trim(), bot: f['bot-' + c].checked })).filter(p => p.name || p.bot);
     if (!list.some(p => !p.bot)) return toast('Enter a name for at least 1 character.');
     if (list.length < 2) return toast('Add a second name or a bot.');
-    room = DDRoom.createHost(Object.assign(common(), { local: true }));
+    const no = DD.cannotStart(list.map(p => p.char), localOpts.mode);
+    if (no) return toast(no);
+    room = DDRoom.createHost(Object.assign(common(), { local: true, options: localOpts }));
     holder = -1;
     room.setLocalPlayers(list);
     room.send({ t: 'start' });
@@ -125,27 +161,39 @@
     show('lobby');
     const mine = view.players.find(p => p.cid === session.cid), isHost = room.isHost;
     $('lobbyCode').textContent = view.code;
-    $('seats').innerHTML = CHARS.map(c => {
-      const p = view.players.find(q => q.char === c), C = CHARACTERS[c];
+    const slots = DD.slotsFor(view.options.mode), team = view.options.mode === 'teams';
+    $('options').innerHTML = settingsHtml(view.options, !isHost);
+    $('seats').innerHTML = CHARS.filter(c => slots.includes(c)).map(c => {
+      const C = CHARACTERS[c], take = slot => {
+        const p = view.players.find(q => q.char === slot);
+        return '<footer>' + (p ? '<strong>' + esc(p.name) + (p === mine ? ' (you)' : '') + (p.online ? '' : ' (away)') + '</strong>' +
+          (isHost && p !== mine ? '<button class="small" data-kick="' + esc(p.cid) + '">Remove</button>' : '')
+          : (mine ? '<button class="small" data-char="' + slot + '" aria-label="Play as ' + C.name + '">Play this</button>' : '<span>Open</span>') +
+            (isHost ? '<button class="small quiet" data-bot="' + slot + '">Add bot</button>' : '')) + '</footer>';
+      };
       return '<article class="card ' + c + '"><h3>' + PAWN[c] + ' ' + C.name + '</h3><p>' + esc(C.story) + '</p>' +
         '<p><b>Starts with</b> ' + costs(C.start) + '</p>' +
         '<p><b>Home bonus</b> +1 ' + RESOURCES[C.bonus] + '</p>' +
-        C.milestones.map(m => '<p><b>' + m.name + '</b> ' + costs(m.cost) + '</p>').join('') +
-        '<footer>' + (p ? '<strong>' + esc(p.name) + (p === mine ? ' (you)' : '') + (p.online ? '' : ' (away)') + '</strong>' +
-          (isHost && p !== mine ? '<button class="small" data-kick="' + esc(p.cid) + '">Remove</button>' : '')
-          : (mine ? '<button data-char="' + c + '" aria-label="Play as ' + C.name + '">Play this</button>' : '<span>Open</span>') +
-            (isHost ? '<button class="small quiet" data-bot="' + c + '">Add bot</button>' : '')) + '</footer></article>';
+        DD.milestones({ char: c, team }).map(m => '<p><b>' + m.name + '</b> ' + costs(m.cost) + '</p>').join('') + slots.filter(s => DD.charOf(s) === c).map(take).join('') + '</article>';
     }).join('');
     $('first').innerHTML = view.players.map(p => '<option value="' + p.char + '"' + (p.char === view.first ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('');
     $('first').disabled = !isHost;
     $('start').hidden = !isHost;
-    $('start').disabled = view.players.length < 2;
-    $('lobbyNote').textContent = !mine ? 'This room is full, so you are watching.' : view.players.length < 2 ? (isHost ? 'Wait for friends to join, or add a bot.' : 'Waiting for more players to join.') : isHost ? '' : 'Waiting for the host to start.';
+    const no = DD.cannotStart(view.players.map(p => p.char), view.options.mode);
+    $('start').disabled = !!no;
+    $('lobbyNote').textContent = !mine ? 'This room is full, so you are watching.' : view.players.length < 2 ? (isHost ? 'Wait for friends to join, or add a bot.' : 'Waiting for more players to join.') : no ? no : isHost ? '' : 'Waiting for the host to start.';
   }
   const costs = o => '<span class="costs">' + RES.filter(r => o[r]).map(r => '<span>' + o[r] + chip(r) + '</span>').join('') + '</span>';
   $('seats').onclick = e => {
     const b = e.target.closest('button');
     if (b) room.send(b.dataset.bot ? { t: 'bot', char: b.dataset.bot } : b.dataset.kick ? { t: 'kick', cid: b.dataset.kick } : { t: 'char', char: b.dataset.char });
+  };
+  $('options').onclick = e => {
+    const b = e.target.closest('[data-opt]');
+    if (!b || b.disabled) return;
+    const o = picked(b);
+    localOpts[o.key] = o.value; keepOpts(localOpts);
+    room.send(Object.assign({ t: 'option' }, o));
   };
   $('first').onchange = e => room.send({ t: 'first', char: e.target.value });
   $('start').onclick = () => room.send({ t: 'start' });
@@ -156,9 +204,11 @@
   document.querySelectorAll('[data-leave]').forEach(b => { b.onclick = () => { if (!view || !view.game || confirm('Leave this game?')) leave(); }; });
 
   /* ---------- board ---------- */
-  const TRACKS = [1.1, 1, 1, 1, 1.9, 1, 1, 1, 1.1], SUM = TRACKS.reduce((a, b) => a + b);
-  const middle = i => (TRACKS.slice(0, i).reduce((a, b) => a + b, 0) + TRACKS[i] / 2) / SUM * 100;
-  const cell = i => (i < 9 ? [0, i] : i < 16 ? [i - 8, 8] : i < 25 ? [8, 24 - i] : [32 - i, 0]); // [row, col]
+  // The small board has 9 spaces a side and wide black crossings, the big one 11 equal spaces.
+  let tracks = [], side = 8;
+  const setSize = n => { side = n / 4; tracks = Array.from({ length: side + 1 }, (_, i) => (i === 0 || i === side ? 1.1 : side === 8 && i === 4 ? 1.9 : 1)); };
+  const middle = i => (tracks.slice(0, i).reduce((a, b) => a + b, 0) + tracks[i] / 2) / tracks.reduce((a, b) => a + b) * 100;
+  const cell = i => (i <= side ? [0, i] : i <= 2 * side ? [i - side, side] : i <= 3 * side ? [side, 3 * side - i] : [4 * side - i, 0]); // [row, col]
 
   // What a space does, in pictures: minus is paid, plus is gained.
   function tileIcons(s) {
@@ -174,16 +224,22 @@
     else h = g(GLYPH[s.type] || '');
     return '<span class="icons">' + h + '</span>';
   }
-  $('tiles').style.gridTemplate = TRACKS.map(t => t + 'fr').join(' ') + ' / ' + TRACKS.map(t => t + 'fr').join(' ');
-  // Every game has its own board, so the tiles and the four districts in the middle are laid out when one starts.
+  // Every game has its own board, so the tiles and the districts in the middle are laid out when one starts.
   let drawn = '';
   function drawBoard(g) {
     const key = String(g.board);
     if (key === drawn) return;
     drawn = key; info = null;
-    CHARS.forEach(c => { $('q-' + c).className = 'quad ' + c + ' ' + ['tr', 'br', 'bl', 'tl'][DD.homeOf(g, c) >> 3]; });
-    document.querySelectorAll('.tile').forEach(t => t.remove());
-    $('tiles').insertAdjacentHTML('beforeend', SPACES.map((_, i) => {
+    const n = DD.sizeOf(g), big = n > 32;
+    setSize(n);
+    $('board').classList.toggle('big', big);
+    $('tiles').style.gridTemplate = tracks.map(t => t + 'fr').join(' ') + ' / ' + tracks.map(t => t + 'fr').join(' ');
+    $('quads').style.gridArea = '2 / 2 / ' + (side + 1) + ' / ' + (side + 1);
+    document.querySelectorAll('.quad, .tile').forEach(t => t.remove());
+    // Each district sits in the middle next to its own spaces: 4 corners, or 8 around the action cards.
+    $('quads').insertAdjacentHTML('afterbegin', CHARS.filter(c => DD.homeOf(g, c) >= 0).map(c => '<div id="q-' + c + '" class="quad ' + c + ' ' +
+      (big ? ['tl', 'tc', 'tr', 'mr', 'br', 'bc', 'bl', 'ml'][Math.floor(DD.homeOf(g, c) / 5)] : ['tr', 'br', 'bl', 'tl'][DD.homeOf(g, c) >> 3]) + '"></div>').join(''));
+    $('tiles').insertAdjacentHTML('beforeend', Array.from({ length: n }, (_, i) => {
       const s = DD.spaceAt(g, i), [r, c] = cell(i);
       return '<button class="tile ' + s.zone + ' ' + s.type + '" data-space="' + i + '" style="grid-area:' + (r + 1) + '/' + (c + 1) + '" title="' + esc(s.name + ': ' + s.text) + '">' +
         '<span class="tname">' + esc(s.name) + '</span>' + tileIcons(s) + '</button>';
@@ -200,7 +256,7 @@
   function placePawn(p, space) {
     let el = $('pawn' + p.seat);
     if (!el) {
-      $('board').insertAdjacentHTML('beforeend', '<div class="pawn ' + p.char + '" id="pawn' + p.seat + '">' + PAWN[p.char] + '</div>');
+      $('board').insertAdjacentHTML('beforeend', '<div class="pawn ' + p.char + second(p.slot) + '" id="pawn' + p.seat + '">' + PAWN[p.char] + '</div>');
       el = $('pawn' + p.seat);
     }
     el.title = p.name;
@@ -210,8 +266,8 @@
       const pawn = $('pawn' + seat);
       if (!pawn) return;
       const [r, c] = cell(shown[seat]), here = Object.keys(shown).filter(s => shown[s] === shown[seat]);
-      const k = here.indexOf(seat), pair = k - k % 2 + 1 < here.length, along = pair ? (k % 2 ? 3.3 : -3.3) : 0, deep = k > 1 ? 6.4 : 0, inward = i => (i === 0 ? 1 : i === 8 ? -1 : 0);
-      const corner = inward(r) && inward(c), push = (corner ? 6 : 8.2) + deep;
+      const k = here.indexOf(seat), pair = k - k % 2 + 1 < here.length, size = side > 8 ? 0.84 : 1, along = pair ? (k % 2 ? 3.3 : -3.3) * size : 0, deep = (k >> 1) * 6.4 * size, inward = i => (i === 0 ? 1 : i === side ? -1 : 0);
+      const corner = inward(r) && inward(c), push = (corner ? 6 : 8.2) * (side > 8 ? 0.88 : 1) + deep;
       pawn.style.left = middle(c) + inward(c) * push + (inward(r) ? along : 0) + '%';
       pawn.style.top = middle(r) + inward(r) * push + (inward(r) ? 0 : along) + '%';
     });
@@ -227,12 +283,12 @@
         const now = view && view.game;
         if (!now || !now.players[m.seat]) { clearInterval(walk); walk = null; return; }
         if (at === m.to) { clearInterval(walk); walk = null; placePawn(now.players[m.seat], now.players[m.seat].pos); return; }
-        at = (at + 1) % SPACES.length;
+        at = (at + 1) % DD.sizeOf(now);
         placePawn(now.players[m.seat], at);
       }, 190);
     }
     if (m) lastMoveId = m.id;
-    document.querySelectorAll('.pawn').forEach(el => { const p = g.players[+el.id.slice(4)]; if (!p || !el.classList.contains(p.char)) { delete shown[+el.id.slice(4)]; el.remove(); } });
+    document.querySelectorAll('.pawn').forEach(el => { const p = g.players[+el.id.slice(4)]; if (!p || el.classList[1] !== p.char || el.classList.contains('second') !== p.slot.endsWith('2')) { delete shown[+el.id.slice(4)]; el.remove(); } });
     g.players.forEach(p => {
       if (!walk || p.seat !== walker || !$('pawn' + p.seat)) placePawn(p, p.pos);
       $('pawn' + p.seat).classList.toggle('active', p.seat === g.turn);
@@ -240,21 +296,21 @@
   }
 
   /* ---------- game screen ---------- */
-  const online = char => { const p = view.players.find(q => q.char === char); return !p || p.online; };
-  const mySeat = () => { const p = view.players.find(q => q.cid === session.cid); return p ? view.game.players.findIndex(q => q.char === p.char) : -1; };
+  const online = slot => { const p = view.players.find(q => q.char === slot); return !p || p.online; };
+  const mySeat = () => { const p = view.players.find(q => q.cid === session.cid); return p ? view.game.players.findIndex(q => q.slot === p.char) : -1; };
   // The seat this screen controls: mine, everyone's in pass-and-play, or an absent player's if I host.
   function actor() {
     const g = view.game, w = DD.waitingFor(g);
     if (view.local) { // while a bot decides, stay with the person whose turn it is
-      const person = seat => !view.players.find(q => q.char === g.players[seat].char).bot;
+      const person = seat => !view.players.find(q => q.char === g.players[seat].slot).bot;
       return person(w) ? w : person(g.turn) ? g.turn : holder >= 0 ? holder : g.players.findIndex(p => person(p.seat));
     }
-    if (room.isHost && !online(g.players[w].char)) return w;
+    if (room.isHost && !online(g.players[w].slot)) return w;
     return mySeat();
   }
   function act(a) {
     if (Date.now() - busy < 4000) return;
-    const char = view.game.players[actor()].char;
+    const char = view.game.players[actor()].slot;
     busy = room.isHost ? 0 : Date.now();
     room.send({ t: 'act', a, char });
   }
@@ -262,14 +318,20 @@
   const plain = b => (b.cash ? '<span class="note-money">' + vnd(b.cash) + '</span>' : '') + RES.filter(r => b.res[r]).map(r => '<span class="lot">' + b.res[r] + chip(r) + '</span>').join('');
   const lot = b => '<span class="bundle">' + (plain(b) || 'nothing') + '</span>';
 
-  // What everyone may know about a player. Cards and cash appear once someone has won.
-  function mat(g, p) {
-    const C = CHARACTERS[p.char];
-    const tags = [p.insured && 'Insured', p.skip && 'Skips ' + (p.skip > 1 ? p.skip + ' turns' : 'next turn'), p.seed && '1 card in the Seed Bank', !online(p.char) && 'Away'].filter(Boolean);
-    return '<div class="mat ' + (g.turn === p.seat ? 'active' : '') + '"><div class="who"><span class="avatar">' + PAWN[p.char] + '</span><div><h3>' + esc(p.name) + '</h3><small>' + C.name + '</small></div></div>' +
-      C.milestones.map((m, i) => '<div class="ms ' + (p.done[i] ? 'done' : '') + '"><b>' + (p.done[i] ? '\u2713 ' : '') + m.name + '</b>' + (p.done[i] ? '' : costs(m.cost)) + '</div>').join('') +
-      (g.winner !== null ? '<div class="ms">' + lot(p) + '</div>' : '') +
-      (tags.length ? '<div class="tags">' + tags.join(' \u00B7 ') + '</div>' : '') + '</div>';
+  // What everyone may know about the players of a character. Cards and cash appear once someone has won.
+  const tagsOf = p => {
+    const t = [p.insured && 'Insured', p.skip && 'Skips ' + (p.skip > 1 ? p.skip + ' turns' : 'next turn'), p.seed && '1 card in the Seed Bank', !online(p.slot) && 'Away'].filter(Boolean);
+    return t.length ? '<div class="tags">' + t.join(' \u00B7 ') + '</div>' : '';
+  };
+  function mats(g, char) {
+    const ps = g.players.filter(p => p.char === char), team = g.mode === 'teams';
+    const who = p => '<div class="who' + (g.turn === p.seat ? ' active' : '') + '"><span class="avatar' + second(p.slot) + '">' + PAWN[char] + '</span><div><h3>' + esc(p.name) + '</h3>' + (ps.length < 2 ? '<small>' + CHARACTERS[char].name + '</small>' : '') + '</div></div>';
+    const goals = p => DD.milestones(p).map((m, i) => '<div class="ms ' + (p.done[i] ? 'done' : '') + '"><b>' + (p.done[i] ? '\u2713 ' : '') + m.name + '</b>' + (p.done[i] ? '' : costs(m.cost)) + '</div>').join('');
+    const end = p => (g.winner !== null ? '<div class="ms">' + lot(p) + '</div>' : '') + tagsOf(p);
+    // Rivals need the same things, so their costs are listed once, with a tick by whoever is done.
+    const ticks = () => DD.milestones(ps[0]).map((m, i) => { const by = ps.filter(p => p.done[i]); return '<div class="ms ' + (by.length === ps.length ? 'done' : '') + '"><b>' + m.name + (by.length ? ' \u2713 ' + by.map(p => esc(p.name)).join(', ') : '') + '</b>' + (by.length < ps.length ? costs(m.cost) : '') + '</div>'; }).join('');
+    if (!ps.length) return '';
+    return '<div class="mat' + (ps.length > 1 ? ' double' : '') + '">' + ps.map(p => who(p) + (ps.length > 1 ? end(p) : '')).join('') + (ps.length > 1 && !team ? ticks() : goals(ps[0])) + (ps.length > 1 ? '' : end(ps[0])) + '</div>';
   }
 
   function renderCentre() {
@@ -297,12 +359,15 @@
     placePawns(g);
     document.querySelectorAll('.tile.here').forEach(t => t.classList.remove('here'));
     document.querySelector('[data-space="' + cur.pos + '"]').classList.add('here');
-    ['weaver', 'shrimp', 'teacher', 'fish'].forEach(c => {
-      const p = g.players.find(q => q.char === c);
-      $('q-' + c).innerHTML = '<span class="zone">' + { weaver: 'City', shrimp: 'Farm', teacher: 'Pagoda', fish: 'Riverside' }[c] + '</span>' + (p ? mat(g, p) : '');
-      $('q-' + c).classList.toggle('turn', !!p && p.seat === g.turn);
+    CHARS.forEach(c => {
+      if (!$('q-' + c)) return;
+      $('q-' + c).innerHTML = '<span class="zone">' + ZONES[CHARACTERS[c].zone] + '</span>' + mats(g, c);
+      $('q-' + c).classList.toggle('turn', cur.char === c);
     });
-    $('mats').innerHTML = g.players.map(p => '<div class="' + p.char + '">' + mat(g, p) + '</div>').join('');
+    $('mats').innerHTML = CHARS.map(c => { const m = mats(g, c); return m && '<div class="' + c + (cur.char === c ? ' turn' : '') + '">' + m + '</div>'; }).join('');
+    clockEnds = view.clock ? Date.now() + view.clock.left : 0;
+    renderClock();
+    if (view.local && !covered && view.clock && view.clock.hold) setTimeout(() => { if (room && room.isHost) room.send({ t: 'reveal' }); }, 0);
     renderCentre();
     const season = SEASONS[g.season.idx], left = RULES.roundsPerSeason - (g.round - 1) % RULES.roundsPerSeason;
     $('season').innerHTML = '<b>' + season.name + '</b><span>Round ' + g.round + ' \u00B7 ' + (left === 1 ? 'prices change after this round' : 'prices change in ' + left + ' rounds') + (g.blockedRound === g.round ? ' \u00B7 Road blocked: no bank trading' : '') + '</span>';
@@ -321,24 +386,37 @@
     document.title = (!view.local && g.winner === null && (DD.waitingFor(g) === mySeat() || DD.asked(g).includes(mySeat())) ? '\u25CF Your move \u2013 ' : '') + 'Delta Dynasty';
   }
 
+  // The host runs the clock. Screens only count down from what it last said.
+  let clockEnds = 0;
+  function renderClock() {
+    const c = view && view.game && view.clock, box = $('clock');
+    box.hidden = !c;
+    if (!c) return;
+    const left = c.hold ? c.left : Math.max(0, clockEnds - Date.now()), who = view.game.players, mine = c.seats.includes(view.local ? -1 : mySeat());
+    box.innerHTML = '<span>' + (mine ? 'Your time' : c.seats.length > 1 ? 'Waiting for ' + c.seats.length + ' players' : esc(who[c.seats[0]].name)) + '</span><i><b style="width:' + Math.min(100, 100 * left / c.total) + '%"></b></i><strong>' + Math.ceil(left / 1000) + 's</strong>';
+    box.classList.toggle('low', left < 5500);
+  }
+  setInterval(renderClock, 250);
+
   function renderHand(g, me) {
     const box = $('hand'), p = g.players[me];
     box.hidden = !p;
     if (!p) return;
     if (covered) {
-      box.innerHTML = '<div class="head"><h2>Cards face down</h2></div><div class="row">' + RES.map(() => '<div class="rc down"></div>').join('') + '</div>';
+      box.innerHTML = '<div class="head"><h2>Cards face down</h2></div><div class="row">' + inGame(g).map(() => '<div class="rc down"></div>').join('') + '</div>';
       return;
     }
-    const C = CHARACTERS[p.char], mine = !view.local && me === mySeat();
+    const mate = DD.mateOf(g, p), pool = DD.together(g, p), mine = !view.local && me === mySeat();
     // Each milestone has one slot per card it needs, filled by the cards in hand.
-    const goals = C.milestones.map((m, i) => {
+    const goals = DD.milestones(p).map((m, i) => {
       if (p.done[i]) return '<div class="goal done"><b>\u2713 ' + m.name + '</b><span>Completed</span></div>';
-      const missing = RES.reduce((s, r) => s + Math.max(0, (m.cost[r] || 0) - p.res[r]), 0);
+      const missing = RES.reduce((s, r) => s + Math.max(0, (m.cost[r] || 0) - pool[r]), 0);
       return '<div class="goal"><b>' + m.name + '</b><span>' + (missing ? missing + ' to go' : 'Ready!') + '</span><div class="slots">' +
-        RES.filter(r => m.cost[r]).map(r => Array.from({ length: m.cost[r] }, (_, k) => '<span class="slot' + (k < p.res[r] ? ' have' : '') + '">' + chip(r) + '</span>').join('')).join('') + '</div></div>';
+        RES.filter(r => m.cost[r]).map(r => Array.from({ length: m.cost[r] }, (_, k) => '<span class="slot' + (k < pool[r] ? ' have' : '') + '">' + chip(r) + '</span>').join('')).join('') + '</div></div>';
     }).join('');
     box.innerHTML = '<div class="head"><h2>' + (mine || (view.local && view.players.filter(x => !x.bot).length < 2) ? 'Your hand' : esc(p.name) + '\u2019s hand') + '</h2><span class="note-money">' + vnd(p.cash) + '</span></div>' +
-      '<div class="row">' + RES.map(r => '<div class="rc r-' + r + (p.res[r] ? p.res[r] > 1 ? ' many' : '' : ' none') + '">' + face(r) + '<span class="n">' + p.res[r] + '</span></div>').join('') + '</div>' +
+      '<div class="row">' + inGame(g).map(r => '<div class="rc r-' + r + (p.res[r] ? p.res[r] > 1 ? ' many' : '' : ' none') + '">' + face(r) + '<span class="n">' + p.res[r] + '</span></div>').join('') + '</div>' +
+      (mate ? '<p class="mate"><b>' + esc(mate.name) + ' has</b> ' + lot(mate) + '</p>' : '') +
       '<div class="goals">' + goals + '</div>' + (p.seed ? '<p class="note">In the Seed Bank: 1 ' + chip(p.seed) + '</p>' : '');
   }
 
@@ -352,7 +430,8 @@
     if (g.winner !== null) {
       const p = g.players[g.winner];
       box.className = p.char;
-      h = '<h2>' + esc(p.name) + ' wins!</h2><p>Both milestones completed in ' + g.round + ' rounds.</p>' +
+      const mate = DD.mateOf(g, p);
+      h = '<h2>' + esc(p.name) + (mate ? ' and ' + esc(mate.name) + ' win!' : ' wins!') + '</h2><p>' + (g.goal === 1 ? 'First milestone' : 'Both milestones') + ' completed in ' + g.round + (g.round === 1 ? ' round.' : ' rounds.') + '</p>' +
         (view.local ? '<button data-leave2>Back to start</button>' : room.isHost ? '<button data-lobby>Play again</button>' : '<p>The host can start another game.</p>');
       box.innerHTML = h;
       return;
@@ -376,7 +455,7 @@
       if (d.kind === 'travel') {
         d.options.forEach(o => document.querySelector('[data-space="' + o.v + '"]').classList.add('pick'));
         h += '<p>Tap a space on the board, or pick one here:</p><select id="travelSel" aria-label="Destination">' +
-          d.options.map(o => '<option value="' + o.v + '">' + esc(o.label) + ' (' + { city: 'City', farm: 'Farm', river: 'Riverside', pagoda: 'Pagoda', black: 'Crossing' }[DD.spaceAt(g, o.v).zone] + ')</option>').join('') +
+          d.options.map(o => '<option value="' + o.v + '">' + esc(o.label) + ' (' + ZONES[DD.spaceAt(g, o.v).zone] + ')</option>').join('') +
           '</select><button data-travel="' + d.id + '">Go</button>';
       } else h += '<div class="opts">' + d.options.map(o => btn(o.res ? face(o.res) : esc(o.label), { t: 'choose', id: d.id, v: o.v }, o.res ? 'rc r-' + o.res : '')).join('') + '</div>';
     } else if (d) {
@@ -396,7 +475,7 @@
         if (canPay) h += btn('Pay ' + (g.debt.cash ? vnd(g.debt.cash) : esc(DD.describe({ res: { [g.debt.res.find(r => cur.res[r])]: 1 } }))), { t: 'pay' }, 'claim');
       }
       if (g.stage === 'roll') h += btn('Roll the dice', { t: 'roll' });
-      DD.claimable(g).forEach(i => { h += btn('Complete ' + CHARACTERS[cur.char].milestones[i].name, { t: 'claim', i }, 'claim'); });
+      DD.claimable(g).forEach(i => { h += btn('Complete ' + DD.milestones(cur)[i].name, { t: 'claim', i }, 'claim'); });
       if (!g.trade) h += '<button class="quiet" data-trade>Trade with a player</button>';
       if (g.debt && !DD.canPay(g)) h += btn('Go home', { t: 'home' }, 'quiet');
       if (g.stage === 'act' && !g.debt) h += btn('End turn', { t: 'end' });
@@ -421,8 +500,9 @@
 
   function renderBank(g, me) {
     const mine = me === g.turn && !covered, list = mine ? DD.bankList(g) : [], p = g.players[me], prices = SEASONS[g.season.idx].prices;
-    const cheap = Math.min(...Object.values(prices)), dear = Math.max(...Object.values(prices));
-    $('bank').innerHTML = RES.map(r => {
+    const listed = inGame(g).map(r => prices[r]), cheap = Math.min(...listed), dear = Math.max(...listed);
+    $('side').style.setProperty('--n', inGame(g).length);
+    $('bank').innerHTML = inGame(g).map(r => {
       const c = prices[r], on = list.includes(r), left = DD.stock(g, r);
       const b = (dir, ok, n) => '<button class="small" ' + (ok ? '' : 'disabled ') + 'data-act="' + esc(JSON.stringify({ t: 'bank', res: r, dir })) + '" aria-label="' + dir + ' 1 ' + RESOURCES[r] + ' for ' + vnd(n) + '">' + (dir === 'buy' ? 'Buy' : 'Sell') + '<small>' + n + 'k</small></button>';
       return '<div class="pile"><div class="rc r-' + r + (left ? left > 1 ? ' many' : '' : ' none') + '">' + face(r) + '<span class="n">' + left + '</span></div>' +
@@ -452,7 +532,7 @@
     deal = { give: { cash: 0, res: {} }, get: { cash: 0, res: {} } };
     ['give', 'get'].forEach(id => {
       $(id).innerHTML = '<label class="cashrow">Cash <input type="number" inputmode="numeric" min="0" step="10" value="0" data-cash="' + id + '"> k VND</label><div class="picks">' +
-        RES.map(r => '<div><button type="button" class="rc r-' + r + '" data-side="' + id + '" data-add="' + r + '" aria-label="Add 1 ' + RESOURCES[r] + '">' + face(r) + '<span class="n"></span></button>' +
+        inGame(g).map(r => '<div><button type="button" class="rc r-' + r + '" data-side="' + id + '" data-add="' + r + '" aria-label="Add 1 ' + RESOURCES[r] + '">' + face(r) + '<span class="n"></span></button>' +
           '<button type="button" class="less" data-side="' + id + '" data-less="' + r + '" aria-label="Remove 1 ' + RESOURCES[r] + '">\u2212</button></div>').join('') + '</div>';
     });
     drawTrade();
@@ -505,7 +585,7 @@
   $('rulesClose').onclick = () => $('rules').close();
   $('ruleNumbers').textContent = 'You start with ' + vnd(RULES.startCash) + '. Reaching your Home Zone pays ' + vnd(RULES.salary) + ', and rent is ' + vnd(RULES.rent) + '.';
   $('bankNote').textContent = 'The number on each pile is how many the bank has left. It buys from you at ' + RULES.bankFee + 'k below these prices.';
-  $('supplyRule').innerHTML = 'There is a fixed number of each card: ' + [2, 3, 4].map(n => RULES.supply[n][0] + ' Gold and ' + RULES.supply[n][1] + ' of everything else with ' + n + ' players').join(', ') + '. Cards you pay go back to the bank. If a pile is empty, nobody can buy or gain that card until someone pays or sells one, so you have to trade for it.';
+  $('supplyRule').innerHTML = 'There is a fixed number of each card: ' + [2, 3, 4, 5, 6, 7, 8].map(n => n + ' players: ' + RULES.supply[n][0] + ' Gold, ' + RULES.supply[n][1] + ' of each other card').join('; ') + '. Cards you pay go back to the bank. If a pile is empty, nobody can buy or gain that card until someone pays or sells one, so you have to trade for it.';
   $('bankRule').textContent = 'You can make ' + RULES.bankTrades + ' bank trades per turn, each buying or selling 1 resource. The bank buys from you at ' + RULES.bankFee + 'k below the listed price.';
 
   addEventListener('pagehide', () => { if (room) room.close(); });

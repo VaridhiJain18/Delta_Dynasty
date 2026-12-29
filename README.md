@@ -1,14 +1,29 @@
 # Delta Dynasty
 
-An online board game for 2 to 4 players about trading, hardship and resilience in Chau Doc. Each player is a villager with their own livelihood. The first to complete both milestones wins.
+An online board game for 2 to 8 players about trading, hardship and resilience in Chau Doc. Each player is a villager with their own livelihood. The first to complete their milestones wins.
 
 ## Playing
 
 - **Online:** one player creates a room and shares the invite link. The host keeps their tab open, because their browser runs the game.
 - **One device:** open "Play on one device" and pass it around.
-- **Bots:** the host can add a bot to any open seat in the lobby. On one device, tick Bot next to a character. You can play alone against 1 to 3 bots.
+- **Bots:** the host can add a bot to any open seat in the lobby. On one device, tick Bot next to a character. You can play alone against 1 to 7 bots.
 
 If someone refreshes, they keep their seat. If they close the tab, they can open the link again and take their seat back. The host can play for anyone who is away. If the host closes their tab, they can press "Resume hosting" in the same browser.
+
+### Settings before each game
+
+The host picks these in the lobby. On one device they are above the names. Your last choice is remembered.
+
+| Setting | Options |
+|---|---|
+| Players | **Different villagers** (2 to 8), **Two rivals per character** (2 to 8) or **Teams of two** (4, 6 or 8) |
+| To win, complete | Both milestones, or just the first one |
+| Turn timer | Unlimited, 15, 20 or 30 seconds |
+
+- **Different villagers:** games with only the four original villagers use the original board. More than four players, or any new villager, means the big board of 40 spaces with eight districts, and an eighth card, Fruit.
+- **Rivals:** two players can share a character. They split the rent their home earns, but each needs their own milestones.
+- **Teams:** partners share a character and milestones, and see each other's cards and cash. Milestones cost double and are paid from both hands. If one wins, both win.
+- **Timer:** it covers a whole turn. It stops while others answer an offer or a question, and they each get the same time to answer. When a turn runs out the game rolls if needed, makes any choices and ends the turn. When time to answer runs out, an offer is declined. On one device the clock starts when the cards are shown.
 
 ## Status
 
@@ -18,9 +33,33 @@ Bank prices swing hard between seasons, from 200k to 800k. Cloth, oxygen, faith 
 
 ### The board
 
-Every game has its own board. The four districts swap places, the spaces inside each district are shuffled, and so are the four black crossings. Homes stay 8 spaces apart and the corners stay Action spaces.
+Every game has its own board. This section is about the original board of 32 spaces; the big one follows. The four districts swap places, the spaces inside each district are shuffled, and so are the four black crossings. Homes stay 8 spaces apart and the corners stay Action spaces.
 
 A good space helps whoever is likely to land on it soon after leaving home. So `LUCK` in [js/data.js](js/data.js) scores each space, and boards that favour a character too much are thrown out. About 1 shuffle in 350 passes, which leaves hundreds of millions of layouts. In 2,880 four-player bot games on 48 new boards, Weaver won 24%, Shrimp Farmer 24%, Fish Farmer 26% and Cham Teacher 26%. On a single board, chances are usually within about 3 points of 25%. If you change what a space does, its score may need changing too.
+
+### The big board and the new villagers
+
+Each of the eight districts has 5 spaces: an Action space, a home, its named zone and two others. The original districts have more than two others, so some are left out of each game. The new villagers' names, stories and numbers are a first version, written for this online game, and are easy to change in [js/data.js](js/data.js).
+
+| Villager | Starts with | Home bonus | Milestones |
+|---|---|---|---|
+| Rice Farmer | 2 Food, 1 Wood, 1 Oxygen, 1 Cloth | Food | Strong Dykes: 3 Food, 3 Gold, 2 Wood<br>Rice Mill: 3 Food, 3 Gold, 2 Oxygen |
+| Border Trader | 2 Docs, 1 Gold, 1 Cloth, 1 Oxygen | Docs | Trading Licence: 3 Docs, 3 Gold, 2 Oxygen<br>Warehouse: 3 Docs, 3 Gold, 2 Cloth |
+| Goldsmith | 2 Gold, 1 Faith, 1 Doc, 1 Food | Gold | Wedding Orders: 4 Gold, 2 Faith, 2 Cloth<br>Family Workshop: 4 Gold, 2 Faith, 2 Docs |
+| Market Seller | 2 Fruit, 2 Gold, 1 Wood | Fruit | Bigger Boat: 3 Fruit, 3 Gold, 2 Wood<br>Fruit Orchard: 3 Fruit, 3 Gold, 2 Food |
+
+`LUCK_BIG` scores the big board's spaces, and each board is improved with swaps until it favours nobody too much. How often each character won in bot games:
+
+| Game | Games | Fair share | Lowest | Highest |
+|---|---|---|---|---|
+| 8 villagers, both milestones | 360 | 12.5% | Fish Farmer 9% | Rice Farmer 15% |
+| 5 villagers, both milestones | 360 | 20% | Weaver 12% | Cham Teacher 25% |
+| 8 villagers, first milestone | 360 | 12.5% | Rice Farmer 9% | Goldsmith 18% |
+| 8 rivals, both milestones | 240 | 12.5% each | Weaver 11% | Fish Farmer 16% |
+| 8 in teams, both milestones | 240 | 25% per team | Cham Teacher 21% | Fish Farmer 30% |
+| 8 in teams, first milestone | 240 | 25% per team | Cham Teacher 13% | Fish Farmer 34% |
+
+With this few games, several points of each gap are chance. Games to the first milestone last about 3 to 5 rounds with 8 players, so luck and the characters' starting cards matter more. Games to both last about 18 to 26.
 
 ### Changes from the printed game
 
@@ -38,6 +77,10 @@ A good space helps whoever is likely to land on it soon after leaving home. So `
 | 2 | 8 | 5 |
 | 3 | 10 | 6 |
 | 4 | 13 | 8 |
+| 5 | 16 | 9 |
+| 6 | 19 | 11 |
+| 7 | 22 | 12 |
+| 8 | 25 | 14 |
 
 These are in [js/data.js](js/data.js) under `supply`. Cards that are paid go back to the bank. If a pile is empty, nobody can buy or gain that card, and an effect that gives several gives as many as are left. In four-player bot games at least one pile is empty at the end of 38% of turns. Cash is unlimited.
 
@@ -49,23 +92,23 @@ Each guest's hand is sent locked with a key only their browser has. The host's b
 
 Bots don't see other players' cards or cash. They work out what is missing from the bank and guess who has it.
 
-Bots offer deals that profit both sides, starting from today's bank price. They keep a goodwill score for each player: generous deals raise it, stingy deals and stealing lower it. They take a small loss for someone they like, which uses up that goodwill, or to give someone exactly what they need to pay a debt. They never make a trade that hands someone the win.
+Bots offer deals that profit both sides, starting from today's bank price. They keep a goodwill score for each player: generous deals raise it, stingy deals and stealing lower it. They take a small loss for someone they like, which uses up that goodwill, or to give someone exactly what they need to pay a debt. They never make a trade that hands an opponent the win. In a team, a bot counts its partner's cards and accepts any trade its partner offers.
 
 ## Where the rules needed a decision
 
 | Rule | How it works now |
 |---|---|
 | Two-arrow spaces | Once per turn, swap any 1 resource for 1 of the two shown. The bank also buys and sells those two there. |
-| Markets | The bank buys and sells all seven resources |
+| Markets | The bank buys and sells every resource in the game |
 | Surplus and Religious Blessing (card) | Dealt in turn order from the player who drew the card, until the bank runs out |
 | Bank limits | 3 trades per turn, 1 resource each. The bank buys from you at 100k below the listed price. In one turn you can swap or sell to the bank, not both. |
 | Bank trades and milestones | Only after rolling. Player trades work any time in your turn, with one player or as an open offer to everyone. While an open offer is out, the bank, swaps and milestones wait. |
 | Money | In thousands of VND, like the price tables: 1,500k to start, 200k rent |
 | Salary | 200k VND for passing or landing on your Home Zone |
-| Where milestones can be completed | Your own Home Zone, the four Named Zones, or any Action space |
+| Where milestones can be completed | Your own Home Zone, any Named Zone, or any Action space |
 | "If none, pay" | The first resource is taken if you have it, otherwise the second. With neither, you may trade with other players first, then pay. If you still can't, you go home without salary or the home bonus. The same goes for rent and cards. |
 | Boat Workshop | 1 Wood gets 1 Cloth and 1 Food. Paying the 1 Gold fine gets nothing. |
-| Insurance | Covers Flooded Farms, Polluted Waters, Floating House Drowns and Flash Flood |
+| Insurance | Covers Flooded Farms, Polluted Waters, Floating House Drowns, Broken Dyke, Workshop Fire and Flash Flood |
 | Seed Bank | Holds 1 resource. You get 2 back when you next land there. |
 | Free Ride and Religious Blessing (space) | You travel clockwise and resolve the space you reach. You collect salary if you pass or reach your Home Zone. |
 | Road Blocked | Stops all bank trading and swaps until the current round ends |
@@ -89,6 +132,6 @@ Plain HTML, CSS and JavaScript with no build step. When you change a script or t
 | `js/room.js` | Lobby, host and guests |
 | `js/net.js` | Messages between browsers |
 | `js/ui.js`, `styles.css` | Screens and board |
-| `test/engine.test.js` | Tests every space and card, then plays 590 games between bots, checking that each character wins about a quarter with four players, and 1,200 random games. Run `node test/engine.test.js`. |
+| `test/engine.test.js` | Tests every space and card, then plays about 900 games between bots and 2,200 random games across every mode and size. With four players it checks that each character wins about a quarter. Run `node test/engine.test.js`. |
 
 GitHub Pages can't run a server, so browsers exchange messages through two free public MQTT relays (EMQX and HiveMQ), encrypted with a key made from the room code. The relays come with no uptime guarantee. Anyone with the room code can join, so share it only with your players.

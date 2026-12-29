@@ -17,18 +17,23 @@ const dice = (...rolls) => DD.setRng(() => (rolls.length ? (rolls.shift() - 1) /
 const pick = a => a[Math.floor(rand() * a.length)];
 const CH = ['weaver', 'shrimp', 'fish', 'teacher'];
 // Rule tests use the unshuffled board, where at() finds a space. Whole games get a shuffled one.
-const game = (n = 4, board = DD.PRINTED) => { reset(); return DD.createGame(CH.slice(0, n).map(c => ({ name: c, char: c })), 'weaver', board); };
+const game = (n = 4, board = DD.PRINTED) => { reset(); return DD.createGame(CH.slice(0, n).map(c => ({ name: c, char: c })), 'weaver', { board }); };
 const shuffled = n => game(n, null);
+const EVERY = D.SPACES.map((_, i) => i); // all spaces, for testing those of the big board
+const seats = (mode, n) => { const all = DD.slotsFor(mode).slice(); if (mode === 'teams') return all.slice(0, n); while (all.length > n) all.splice(Math.floor(rand() * all.length), 1); return all; };
+const modeGame = (mode, goal, n, list) => { reset(); return DD.createGame((list || seats(mode, n)).map(c => ({ name: c, char: c })), null, { mode, goal }); };
 const set = (p, res) => RES.forEach(r => { p.res[r] = res[r] || 0; });
 const at = name => D.SPACES.findIndex(s => s.name === name);
 const choose = (g, v) => { const e = DD.apply(g, g.pending.seat, { t: 'choose', id: g.pending.id, v }); assert.strictEqual(e, null, e); };
 const tests = [];
+const SETUPS = [];
+[1, 2].forEach(goal => [['villagers', [2, 5, 6, 7, 8]], ['rivals', [2, 5, 6, 7, 8]], ['teams', [4, 6, 8]]].forEach(([mode, ns]) => ns.forEach(n => SETUPS.push([n, mode, goal]))));
 const test = (n, f) => tests.push([n, f]);
 
 /* A game where the weaver has `res` and has just landed on `space`. */
 function landed(space, res, tweak) {
   const g = game(), p = g.players[0];
-  set(p, res); g.stage = 'act'; p.pos = at(space);
+  set(p, res); g.stage = 'act'; p.pos = at(space); if (p.pos >= D.SMALL) g.board = EVERY;
   if (tweak) tweak(g, p);
   DD.land(g, p);
   return [g, p];
@@ -46,7 +51,7 @@ const HOME = 30;
 const giveUp = ([g, p]) => { assert.ok(g.debt && g.debt.seat === 0, 'no debt'); assert.notStrictEqual(DD.apply(g, 0, { t: 'end' }), null); assert.strictEqual(DD.apply(g, 0, { t: 'home' }), null); assert.ok(!g.debt); return p; };
 
 test('board matches the design', () => {
-  assert.strictEqual(D.SPACES.length, 32);
+  assert.ok(D.SMALL === 32 && D.SPACES.length === 52);
   assert.strictEqual(Object.keys(D.CARDS).length, 20);
   assert.deepStrictEqual(CH.map(c => DD.homeOf({ board: DD.PRINTED }, c)), [30, 6, 14, 22]);
   D.SEASONS.forEach(s => assert.deepStrictEqual(Object.keys(s.prices).sort(), [...RES].sort()));
@@ -67,7 +72,7 @@ test('every game shuffles the board', () => {
     const p = g.players[0], home = p.pos; p.pos = (home + 31) % 32; dice(1); DD.apply(g, 0, { t: 'roll' }); assert.ok(p.pos === home && p.cash === 1700 && p.res.cloth === 3);
   }
   assert.ok(seen.size === 500 && corner.size === 4);
-  assert.deepStrictEqual(Object.keys(D.LUCK).sort(), [...new Set(D.SPACES.filter(s => s.type !== 'action' && s.type !== 'home').map(s => s.name))].sort());
+  assert.deepStrictEqual(Object.keys(D.LUCK).sort(), [...new Set(D.SPACES.slice(0, D.SMALL).filter(s => s.type !== 'action' && s.type !== 'home').map(s => s.name))].sort());
 });
 
 test('spaces that take something: resource, then fallback, then home', () => {
@@ -222,7 +227,7 @@ test('prices are volatile, and only the season favours a character', () => {
     assert.deepStrictEqual(D.SEASONS.map(s => s.prices[r]).sort(), D.SEASONS.map(s => s.prices[own[0]]).sort());
     assert.ok(D.SEASONS.every(s => s.char === CH[i] || s.prices[r] > D.SEASONS.find(x => x.char === CH[i]).prices[r]), r + ' is cheapest in its own season');
   });
-  CH.forEach(c => assert.strictEqual(Object.values(D.CHARACTERS[c].start).reduce((a, b) => a + b), 5));
+  Object.keys(D.CHARACTERS).forEach(c => assert.strictEqual(Object.values(D.CHARACTERS[c].start).reduce((a, b) => a + b), 5));
 });
 
 const everything = g => { const o = {}; RES.forEach(r => { o[r] = DD.stock(g, r) + g.players.reduce((s, p) => s + p.res[r] + (p.seed === r ? 1 : 0), 0); }); return o; };
@@ -249,7 +254,7 @@ test('the bank runs out of cards', () => {
 function assertHidden(g, seat) {
   const v = DD.viewFor(g, [seat]), over = g.winner !== null;
   v.players.forEach((p, i) => {
-    if (over || i === seat) { assert.ok(p.cash === g.players[i].cash && p.res); assert.deepStrictEqual(p.res, g.players[i].res); }
+    if (over || DD.sameSide(g, i, seat)) { assert.ok(p.cash === g.players[i].cash && p.res); assert.deepStrictEqual(p.res, g.players[i].res); }
     else assert.ok(p.cash === null && p.res === null && (!p.seed || p.seed === 'hidden'));
   });
   RES.forEach(r => assert.strictEqual(v.bank[r], DD.stock(g, r)));
@@ -295,7 +300,7 @@ test('no money loop: no turn ends with more cash and nothing given up', () => {
   let most = 0;
   [0, 1, 3].forEach(have => D.SEASONS.forEach((_, idx) => D.SPACES.forEach((s, pos) => {
     if (!s.trade) return;
-    const [g0, p0] = landed('Market', {}); g0.season.idx = idx; p0.pos = pos; p0.cash = 100000; RES.forEach(r => { p0.res[r] = have; g0.supply[r] = 40; });
+    const [g0, p0] = landed('Market', {}); g0.season.idx = idx; g0.board = EVERY; p0.pos = pos; p0.cash = 100000; RES.forEach(r => { p0.res[r] = have; g0.supply[r] = 40; });
     const seen = new Set(), walk = g => {
       const p = g.players[0], key = JSON.stringify([p.cash, p.res, g.trades, g.swapped, g.sold]);
       if (seen.has(key)) return;
@@ -348,6 +353,56 @@ test('stored cards do not count as tradable', () => {
   const g = game(4); g.players.forEach(p => { p.res.wood = 0; }); g.players[1].seed = 'wood'; g.players[2].res.docs = 2;
   const v = DD.viewFor(g, [0]);
   assert.ok(v.inHands.wood === 0 && v.bank.wood === v.supply.wood - 1 && v.inHands.docs >= 2 && v.players[1].seed === 'hidden');
+});
+
+test('the big board', () => {
+  const four = CH, seen = new Set();
+  assert.strictEqual(DD.sizeOf(modeGame('villagers', 2, 4, four)), 32); assert.strictEqual(DD.sizeOf(modeGame('rivals', 2, 8)), 32);
+  assert.strictEqual(DD.sizeOf(modeGame('villagers', 2, 2, ['weaver', 'seller'])), 40);
+  assert.ok(!DD.stock(modeGame('villagers', 2, 4, four), 'fruit') && DD.stock(modeGame('villagers', 2, 5), 'fruit') > 0, 'Fruit is only on the big board');
+  for (let i = 0; i < 40; i++) {
+    const g = modeGame('villagers', 2, 5 + i % 4), S = g.board.map((_, k) => DD.spaceAt(g, k)); seen.add(String(g.board));
+    assert.ok(S.length === 40 && new Set(g.board).size === 40);
+    for (let q = 0; q < 40; q += 5) {
+      const d = S.slice(q, q + 5);
+      assert.ok(d[0].type === 'action' && d[2].type === 'home' && d.some(x => x.type === 'zone') && new Set(d.map(x => x.zone)).size === 1);
+    }
+    const p = g.players[0]; p.pos = (DD.homeOf(g, p.char) + 39) % 40; g.turn = 0; dice(1); DD.apply(g, 0, { t: 'roll' }); assert.ok(p.pos === DD.homeOf(g, p.char) && p.cash === 1700);
+  }
+  assert.strictEqual(seen.size, 40);
+});
+
+test('rivals share a home and split its rent', () => {
+  const g = modeGame('rivals', 2, 0, ['weaver', 'shrimp', 'weaver2']), [a, b, c] = g.players;
+  assert.deepStrictEqual(g.players.map(p => p.slot), ['weaver', 'shrimp', 'weaver2']); assert.strictEqual(a.pos, c.pos);
+  g.turn = 1; b.pos = a.pos; DD.land(g, b); assert.ok(b.cash === 1300 && a.cash === 1600 && c.cash === 1600);
+  g.turn = 0; const had = a.res.cloth; DD.land(g, a); assert.ok(a.res.cloth === had + 1 && a.cash === 1600, 'no rent in your own home');
+  g.turn = 1; b.cash = 50; DD.land(g, b); assert.ok(g.debt); b.cash = 200; assert.strictEqual(DD.apply(g, 1, { t: 'pay' }), null); assert.ok(b.cash === 0 && a.cash === 1700 && c.cash === 1700);
+  assert.ok(!DD.sameSide(g, 0, 2)); assertHidden(g, 0);
+});
+
+test('partners share milestones, cards and the win', () => {
+  const g = modeGame('teams', 2, 4), [a, b] = g.players, m = DD.milestones(a);
+  assert.ok(a.char === b.char || a.char === g.players[2].char); const mate = DD.mateOf(g, a), foe = g.players.find(p => p.char !== a.char);
+  Object.keys(m[0].cost).forEach(r => assert.strictEqual(m[0].cost[r], 2 * D.CHARACTERS[a.char].milestones[0].cost[r]));
+  g.players.forEach((_, s) => assertHidden(g, s)); assert.ok(DD.viewFor(g, [a.seat]).players[mate.seat].res && !DD.viewFor(g, [a.seat]).players[foe.seat].res);
+  [0, 1].forEach(i => {
+    set(a, {}); set(mate, {}); Object.keys(m[i].cost).forEach(r => { a.res[r] = m[i].cost[r] - 1; mate.res[r] = 2; });
+    g.turn = a.seat; g.stage = 'act'; a.pos = g.board.indexOf(at('Action'));
+    assert.strictEqual(DD.apply(g, a.seat, { t: 'claim', i }), null); assert.ok(a.done[i] && mate.done[i]);
+    Object.keys(m[i].cost).forEach(r => assert.ok(a.res[r] === 0 && mate.res[r] === 1, 'own cards first'));
+  });
+  assert.ok(g.winner === a.seat && DD.sameSide(g, g.winner, mate.seat));
+  const no = (list, mode) => DD.cannotStart(list, mode);
+  assert.ok(no(['weaver'], 'rivals') && no(['weaver', 'weaver2'], 'teams') && no(['weaver', 'weaver2', 'fish'], 'teams') && no(['weaver', 'weaver2', 'fish', 'teacher2'], 'teams'));
+  assert.ok(!no(['weaver', 'weaver2', 'fish', 'fish2'], 'teams') && !no(['weaver', 'weaver2'], 'rivals'));
+});
+
+test('the first milestone can win the game', () => {
+  const g = modeGame('villagers', 1, 4), p = g.players[0]; g.turn = 0; g.stage = 'act'; set(p, D.CHARACTERS[p.char].milestones[1].cost); p.pos = g.board.indexOf(at('Action'));
+  const a = Bot.decide(g, 0, rand); assert.deepStrictEqual(a, { t: 'claim', i: 1 }); DD.apply(g, 0, a); assert.strictEqual(g.winner, 0);
+  const h = modeGame('villagers', 1, 0, ['weaver', 'shrimp']), [w, b] = h.players; h.turn = 0; h.stage = 'act'; set(w, { cloth: 3, gold: 2, docs: 2 }); set(b, { gold: 5 });
+  DD.apply(h, 0, { t: 'offer', to: 1, give: { cash: 1400 }, get: { res: { gold: 1 } } }); assert.strictEqual(Bot.decide(h, 1, rand).yes, false, 'would hand over the win');
 });
 
 test('milestones and winning', () => {
@@ -459,6 +514,22 @@ test('bots only offer deals that profit both sides', () => {
   Object.keys(stats).forEach(n => assert.strictEqual(stats[n].un, 0));
 }));
 
+SETUPS.forEach(([n, mode, goal]) => test('bots finish ' + n + ' ' + mode + ' to ' + goal, () => {
+  const rounds = []; let slowest = 0;
+  for (let i = 0; i < 12; i++) {
+    seed = i * 104729 + n * 7 + goal; const g = modeGame(mode, goal, n), all = everything(g); let steps = 0;
+    while (g.winner === null) {
+      assert.ok(++steps < 40000 && g.round < 400, 'stuck');
+      const s = DD.waitingFor(g), t0 = Date.now(), a = Bot.decide(g, s, rand); slowest = Math.max(slowest, Date.now() - t0);
+      const e = DD.apply(g, s, a); assert.strictEqual(e, null, e + ' ' + JSON.stringify(a));
+      g.players.forEach(q => assert.ok(Number.isInteger(q.cash) && q.cash >= 0 && RES.every(r => q.res[r] >= 0), 'negative'));
+      if (steps % 10 === 0) assert.deepStrictEqual(everything(g), all, 'cards appeared or vanished');
+    }
+    rounds.push(g.round);
+  }
+  console.log('   rounds ' + rounds.sort((a, b) => a - b).join(' ') + ', slowest decision ' + slowest + ' ms');
+}));
+
 test('each character wins about a quarter of four-player bot games', () => {
   const wins = {}, games = 400;
   for (let i = 0; i < games; i++) {
@@ -472,11 +543,11 @@ test('each character wins about a quarter of four-player bot games', () => {
 });
 
 /* Random players. They must never get stuck, go negative, or break a rule. */
-[2, 3, 4].forEach(n => test('random games with ' + n, () => {
+[[2], [3], [4], ...SETUPS].forEach(([n, mode, goal]) => test('random games with ' + n + (mode ? ' ' + mode + ' to ' + goal : ''), () => {
   const stats = {};
-  for (let i = 0; i < 400; i++) {
+  for (let i = 0; i < (mode ? 40 : 400); i++) {
     seed = i * 7919 + n;
-    let g = shuffled(n), steps = 0; const all = everything(g);
+    let g = mode ? modeGame(mode, goal, n) : shuffled(n), steps = 0; const all = everything(g);
     while (g.winner === null && g.round < 5000) {
       assert.ok(++steps < 200000, 'stuck');
       const seat = DD.waitingFor(g), p = g.players[seat];
@@ -490,7 +561,7 @@ test('each character wins about a quarter of four-player bot games', () => {
         ? { t: 'offer', to: rand() < 0.5 ? 'all' : intruder, give: { cash: Math.min(p.cash, 100) }, get: { res: { [pick(RES)]: 1 } } } : { t: 'roll' };
       else {
         const c = DD.claimable(g), need = {};
-        D.CHARACTERS[p.char].milestones.forEach((m, k) => { if (!p.done[k]) RES.forEach(r => { need[r] = (need[r] || 0) + (m.cost[r] || 0); }); });
+        DD.milestones(p).forEach((m, k) => { if (!p.done[k]) RES.forEach(r => { need[r] = (need[r] || 0) + (m.cost[r] || 0); }); });
         const buy = DD.bankList(g).filter(r => p.res[r] < need[r] && DD.stock(g, r) && p.cash >= DD.price(g, r));
         const sell = DD.bankList(g).filter(r => p.res[r] > need[r]);
         a = c.length ? { t: 'claim', i: c[0] } : buy.length ? { t: 'bank', res: pick(buy), dir: 'buy' }
@@ -514,6 +585,64 @@ test('each character wins about a quarter of four-player bot games', () => {
     assert.strictEqual(s.unfinished, 0);
   });
 }));
+
+/* The room, with a pretend clock and no network. */
+const stored = {}; let clockNow = 0, timers = [];
+function roomWorld() {
+  globalThis.window = globalThis; globalThis.DDBot = Bot; globalThis.DDNet = { randomId: () => Math.random().toString(36).slice(2), newCode: () => 'X' };
+  globalThis.localStorage = { getItem: k => stored[k] || null, setItem: (k, v) => { stored[k] = v; }, removeItem: k => { delete stored[k]; } };
+  require('../js/room.js');
+  clockNow = 1e6; timers = [];
+}
+// Runs f with fake timers, passing it a function that lets time go by.
+function withClock(f) {
+  const real = [Date.now, globalThis.setTimeout, globalThis.clearTimeout];
+  Date.now = () => clockNow; globalThis.setTimeout = (fn, ms) => { timers.push({ fn, at: clockNow + ms }); return timers[timers.length - 1]; }; globalThis.clearTimeout = t => { timers = timers.filter(x => x !== t); };
+  const pass = ms => { const end = clockNow + ms; for (;;) { const t = timers.filter(x => x.at <= end).sort((a, b) => a.at - b.at)[0]; if (!t) break; timers = timers.filter(x => x !== t); clockNow = Math.max(clockNow, t.at); t.fn(); } clockNow = end; };
+  try { return f(pass); } finally { [Date.now, globalThis.setTimeout, globalThis.clearTimeout] = real; }
+}
+
+test('guests rebuild exactly their own view', () => {
+  roomWorld(); let n = 0, most = 0;
+  SETUPS.filter(([, , goal]) => goal === 2).forEach(([k, mode, goal]) => {
+    seed = k * 77; const g = modeGame(mode, goal, k);
+    while (g.winner === null && n < 1e5) {
+      if (rand() < 0.05) g.players.forEach((_, s) => {
+        const pub = JSON.stringify(DD.viewFor(g, [])), mine = JSON.stringify(DDRoom.secretsOf(DD.viewFor(g, [s])));
+        most = Math.max(most, pub.length + mine.length * (k - 1)); n++;
+        assert.deepStrictEqual(DDRoom.reveal(JSON.parse(pub), JSON.parse(mine)), DD.viewFor(g, [s]));
+      });
+      const s = DD.waitingFor(g); DD.apply(g, s, Bot.decide(g, s, rand));
+    }
+  });
+  console.log('   ' + n + ' views, biggest message about ' + Math.round(most / 1024) + ' KB'); assert.ok(n > 500 && most < 90000);
+});
+
+test('settings and the turn timer', () => {
+  roomWorld(); reset(); seed = 5;
+  withClock(pass => {
+    let view, error = null;
+    const start = (list, options) => { timers = []; const r = DDRoom.createHost({ me: 'me', local: true, options, onView: v => { view = v; }, onError: e => { error = e; }, onStatus() {} }); r.setLocalPlayers(list); return r; };
+    let r = start([{ name: 'A', char: 'weaver' }, { char: 'seller', bot: true }], {});
+    r.send({ t: 'option', key: 'mode', value: 'rivals' }); assert.deepStrictEqual(view.players.map(p => p.char), ['weaver', 'shrimp'], 'the seller is not in this mode'); assert.strictEqual(view.players[1].name, Bot.NAMES.shrimp);
+    r.send({ t: 'option', key: 'timer', value: 7 }); assert.ok(error); error = null;
+    r.send({ t: 'option', key: 'mode', value: 'teams' }); r.send({ t: 'start' }); assert.ok(/team/.test(error) && !view.game); error = null;
+    r.send({ t: 'option', key: 'mode', value: 'villagers' }); r.send({ t: 'option', key: 'timer', value: 15 }); r.send({ t: 'start' });
+    assert.ok(view.game && view.clock.left === 15000 && !view.clock.hold && view.clock.seats[0] === 0);
+    r.send({ t: 'option', key: 'timer', value: 0 }); assert.ok(error, 'not during a game'); error = null;
+    // One person who never does anything: every turn ends by itself, so the game goes on.
+    pass(14000); assert.ok(view.game.turn === 0 && view.game.stage === 'roll'); pass(1500); assert.ok(view.game.round > 1 || view.game.turn === 1);
+    pass(400000); assert.ok(view.game.winner !== null || view.game.round > 8, 'round ' + view.game.round);
+    // Two people on one device: the clock waits until the cards are shown, and stops while the other answers.
+    r = start([{ name: 'A', char: 'weaver' }, { name: 'B', char: 'fish' }], { timer: 20 }); r.send({ t: 'start' });
+    pass(60000); assert.ok(view.clock.hold && view.game.stage === 'roll'); r.send({ t: 'reveal' }); pass(12000);
+    r.send({ t: 'act', char: 'weaver', a: { t: 'offer', to: 1, give: { cash: 10 }, get: { cash: 5 } } });
+    assert.ok(view.clock.hold && view.clock.seats[0] === 1 && view.clock.left === 20000); r.send({ t: 'reveal' }); pass(20100);
+    assert.ok(!view.game.trade && view.game.turn === 0 && view.clock.left === 8000, 'declined, and 8 seconds are left'); r.send({ t: 'reveal' }); pass(9000 + 6 * 190);
+    assert.ok(view.game.turn === 1 || view.clock.seats[0] === 1, 'turn over');
+    r = start([{ name: 'A', char: 'weaver' }, { name: 'B', char: 'fish' }], {}); r.send({ t: 'start' }); pass(1e7); assert.ok(!view.clock && view.game.stage === 'roll', 'unlimited');
+  });
+});
 
 // An optional argument runs only the tests whose name contains it.
 let failed = 0;

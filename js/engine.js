@@ -3,9 +3,25 @@
    answered with {t:'choose', id, v}. */
 (function (root) {
   const D = root.DDData || require('./data.js');
-  const { RULES, RESOURCES, SEASONS, CHARACTERS, SPACES, LUCK, HEAD_START, CARDS, money } = D;
+  const { RULES, RESOURCES, SEASONS, CHARACTERS, SPACES, SMALL, LUCK, HEAD_START, LUCK_BIG, HEAD_START_BIG, CARDS, money } = D;
   const RES = Object.keys(RESOURCES);
-  const CHAR_ORDER = Object.keys(CHARACTERS);
+  const CHAR_ORDER = Object.keys(CHARACTERS), FIRST_FOUR = CHAR_ORDER.slice(0, 4);
+  /* Every seat has its own slot id: 'weaver', or 'weaver2' for the second player of a character. Game modes:
+     villagers: everyone is a different character. rivals: up to two players per character, each for themselves.
+     teams: two partners per character, who share milestones and see each other's cards. */
+  const charOf = slot => slot.replace('2', '');
+  const SLOT_ORDER = CHAR_ORDER.concat(CHAR_ORDER.map(c => c + '2'));
+  const slotsFor = mode => (mode === 'rivals' ? FIRST_FOUR.concat(FIRST_FOUR.map(c => c + '2')) : mode === 'teams' ? [].concat(...FIRST_FOUR.map(c => [c, c + '2'])) : CHAR_ORDER);
+  // A player's two milestones. A team has two people working on them, so they cost double.
+  const doubled = {};
+  CHAR_ORDER.forEach(c => { doubled[c] = CHARACTERS[c].milestones.map(m => ({ name: m.name, cost: Object.keys(m.cost).reduce((o, r) => { o[r] = 2 * m.cost[r]; return o; }, {}) })); });
+  const milestones = p => (p.team ? doubled[p.char] : CHARACTERS[p.char].milestones);
+  // Why these slots cannot start a game, or null.
+  function cannotStart(slots, mode) {
+    if (slots.length < 2) return 'You need at least 2 players.';
+    if (mode === 'teams' && (slots.length < 4 || slots.some(s => !slots.includes(charOf(s)) || !slots.includes(charOf(s) + '2')))) return 'Every team needs 2 partners, and you need at least 2 teams.';
+    return null;
+  }
 
   let rng = Math.random;
   const setRng = f => { rng = f; };
@@ -19,7 +35,7 @@
   /* Every game has its own board. g.board lists, for each of the 32 positions, which space of SPACES is there.
      The four districts (7 spaces each) change places, the spaces inside each are shuffled, and so are the four black
      crossings between them. Homes and corners keep their place in a district, so homes are always 8 spaces apart. */
-  const PRINTED = SPACES.map((_, i) => i), START = [5, 13, 21, 29], HOME_AT = 1, CORNER_AT = 3;
+  const PRINTED = SPACES.slice(0, SMALL).map((_, i) => i), START = [5, 13, 21, 29], HOME_AT = 1, CORNER_AT = 3;
   function shuffledBoard() {
     const board = [], crossings = shuffle([4, 12, 20, 28]);
     shuffle(START.slice()).forEach((from, q) => {
@@ -30,16 +46,32 @@
     });
     return board;
   }
+  /* The big board has 40 positions: eight districts of 5 spaces, each an Action space, a home 2 spaces further on and 3
+     others. The first four districts use their own zone and two of their other spaces, so some are left out each game. */
+  const ZONES = CHAR_ORDER.map(c => CHARACTERS[c].zone);
+  function bigBoard() {
+    const board = [];
+    shuffle(ZONES.slice()).forEach(z => {
+      const own = SPACES.map((_, i) => i).filter(i => SPACES[i].zone === z), is = t => own.find(i => SPACES[i].type === t);
+      const others = shuffle(own.filter(i => !['action', 'home', 'zone'].includes(SPACES[i].type))).slice(0, 2);
+      const loose = shuffle(others.concat(is('zone')));
+      board.push(is('action'), loose[0], is('home'), loose[1], loose[2]);
+    });
+    return board;
+  }
   // The chance that a pawn leaving home lands on the space d ahead (LANDS[d]), and how much that space counts:
   // most when it is likely to be hit early in the lap, negative near the end.
   const LANDS = [1];
   for (let d = 1; d < 32; d++) LANDS[d] = LANDS.slice(-6).reduce((a, b) => a + b) / 6;
-  const SOON = LANDS.map((x, d) => (d ? (16 - d) / 16 + 1.5 * (3.5 * x - 1) : 0));
-  // How uneven a board is: the gap between the luckiest and the unluckiest character.
-  function unfairness(board) {
-    const luck = CHAR_ORDER.map(c => {
+  for (let d = 32; d < 40; d++) LANDS[d] = 1 / 3.5;
+  const soon = size => LANDS.slice(0, size).map((x, d) => (d ? (size / 2 - d) / (size / 2) + 1.5 * (3.5 * x - 1) : 0));
+  const SOON = { 32: soon(32), 40: soon(40) };
+  // How uneven a board is: the gap between the luckiest and the unluckiest of these characters.
+  function unfairness(board, chars) {
+    const n = board.length, big = n > SMALL, table = big ? LUCK_BIG : LUCK, head = big ? HEAD_START_BIG : HEAD_START;
+    const luck = (chars || FIRST_FOUR).map(c => {
       const home = homeOf({ board }, c);
-      return board.reduce((sum, s, i) => sum + (LUCK[SPACES[s].name] || 0) * SOON[(i - home + 32) % 32], HEAD_START[c]);
+      return board.reduce((sum, s, i) => sum + (table[SPACES[s].name] || 0) * SOON[n][(i - home + n) % n], head[c] || 0);
     });
     return Math.max(...luck) - Math.min(...luck);
   }
@@ -51,24 +83,51 @@
     }
     return best;
   }
+  // With this many characters a fair big board is rare, so start from a random one and keep swaps that make it fairer.
+  function fairBigBoard(chars) {
+    let best, low = Infinity;
+    for (let start = 0; start < 6 && low > RULES.fairBoard; start++) {
+      let board = bigBoard(), now = unfairness(board, chars);
+      for (let i = 0; i < 1500 && now > RULES.fairBoard; i++) {
+        const b = board.slice(), q = 5 * Math.floor(rng() * 8), k = [1, 3, 4];
+        if (rng() < 0.4) { // two districts change places
+          const r = 5 * Math.floor(rng() * 8);
+          for (let j = 0; j < 5; j++) [b[q + j], b[r + j]] = [b[r + j], b[q + j]];
+        } else { // two spaces of a district change places, or one is replaced by a space that was left out
+          const x = q + k[Math.floor(rng() * 3)], y = q + k[Math.floor(rng() * 3)], s = SPACES[b[x]];
+          const spare = SPACES.map((_, j) => j).filter(j => SPACES[j].zone === s.zone && !b.includes(j));
+          if (x === y && s.type !== 'zone' && spare.length) b[x] = spare[Math.floor(rng() * spare.length)]; else [b[x], b[y]] = [b[y], b[x]];
+        }
+        const u = unfairness(b, chars);
+        if (u <= now) { board = b; now = u; }
+      }
+      if (now < low) { low = now; best = board; }
+    }
+    return best;
+  }
+  const sizeOf = g => (g.board || PRINTED).length;
   const spaceAt = (g, i) => SPACES[g.board ? g.board[i] : i];
   const homeOf = (g, char) => (g.board || PRINTED).findIndex(s => SPACES[s].char === char);
 
   /* ---------- setup ---------- */
-  // picks: [{name, char}], first: char of the player who starts (the youngest), board: only to fix the layout, for tests
-  function createGame(picks, first, board) {
-    board = board || fairBoard();
-    const players = CHAR_ORDER.filter(c => picks.some(p => p.char === c)).map((c, i) => {
-      const res = {};
+  // picks: [{name, char}], first: char of the player who starts (the youngest), opts: {mode, goal: milestones needed
+  // to win, board: only to fix the layout, for tests}. char is a slot id here.
+  function createGame(picks, first, opts) {
+    const { mode = 'villagers', goal = 2 } = opts || {}, slots = SLOT_ORDER.filter(c => picks.some(p => p.char === c)), chars = [...new Set(slots.map(charOf))];
+    const big = opts && opts.board ? opts.board.length > SMALL : chars.length > 4 || chars.some(c => !FIRST_FOUR.includes(c));
+    const board = (opts && opts.board) || (big ? fairBigBoard(chars) : fairBoard());
+    const players = slots.map((slot, i) => {
+      const res = {}, c = charOf(slot);
       RES.forEach(r => { res[r] = CHARACTERS[c].start[r] || 0; });
-      return { seat: i, char: c, name: picks.find(p => p.char === c).name, pos: homeOf({ board }, c),
+      return { seat: i, slot, char: c, goal, team: mode === 'teams', name: picks.find(p => p.char === slot).name, pos: homeOf({ board }, c),
         cash: RULES.startCash, res, done: [false, false], skip: 0, insured: false, seed: null };
     });
-    const start = Math.max(0, players.findIndex(p => p.char === first));
-    const g = { players, board, supply: supplyFor(players.length), starter: start, turn: start, round: 1, stage: 'roll', dice: null, season: null,
+    const start = Math.max(0, players.findIndex(p => p.slot === first));
+    const g = { mode, goal, players, board, supply: supplyFor(players.length, big), starter: start, turn: start, round: 1, stage: 'roll', dice: null, season: null,
       deck: shuffle(Object.keys(CARDS)), discard: [], card: null, pending: null, nextId: 1,
       trade: null, blockedRound: 0, move: null, winner: null, log: [] };
     log(g, 'The board has been shuffled.');
+    if (goal === 1) log(g, 'The first to complete a milestone wins.');
     log(g, players[start].name + ' goes first.');
     rollSeason(g);
     return g;
@@ -87,9 +146,9 @@
 
   /* There is a fixed number of each resource card. Whatever nobody holds is in the bank, so the bank's stock is
      worked out rather than stored. Views sent to players hide hands, so those carry the stock in g.bank. */
-  function supplyFor(n) {
+  function supplyFor(n, big) {
     const out = {};
-    RES.forEach(r => { out[r] = RULES.supply[n][r === 'gold' ? 0 : 1]; });
+    RES.forEach(r => { out[r] = r === 'fruit' && !big ? 0 : RULES.supply[n][r === 'gold' ? 0 : 1]; });
     return out;
   }
   function stock(g, r) {
@@ -117,6 +176,8 @@
   }
   const cur = g => g.players[g.turn];
   const others = (g, p) => g.players.filter(q => q !== p);
+  const mateOf = (g, p) => (g.mode === 'teams' ? g.players.find(q => q.char === p.char && q.seat !== p.seat) : undefined);
+  const sameSide = (g, a, b) => a === b || (g.mode === 'teams' && g.players[a].char === g.players[b].char);
   const total = p => RES.reduce((s, r) => s + p.res[r], 0);
   const owned = p => RES.filter(r => p.res[r] > 0);
   const one = r => '1 ' + (r === 'docs' ? 'Doc' : RESOURCES[r]);
@@ -145,12 +206,17 @@
   }
   const owed = d => (d.cash ? money(d.cash) + ' rent' : d.res.map(one).join(' or '));
   const canPay = g => { const d = g.debt, p = g.players[d.seat]; return d.cash ? p.cash >= d.cash : d.res.some(r => p.res[r] > 0); };
+  // Players who share a home split the rent.
+  function payRent(g, p, cash, to) {
+    p.cash -= cash;
+    to.forEach(s => { g.players[s].cash += cash / to.length; });
+    log(g, p.name + ' pays ' + to.map(s => g.players[s].name).join(' and ') + ' ' + money(cash) + ' rent.', 'bad');
+  }
   function payDebt(g, p) {
     const d = g.debt;
     g.debt = null;
     if (d.cash) {
-      p.cash -= d.cash; g.players[d.to].cash += d.cash;
-      return log(g, p.name + ' pays ' + g.players[d.to].name + ' ' + money(d.cash) + ' rent.', 'bad');
+      return payRent(g, p, d.cash, [].concat(d.to));
     }
     if (d.donate) return cardEffects.donation(g, p);
     const r = d.res.find(x => p.res[x] > 0);
@@ -200,14 +266,14 @@
   function advance(g, p, steps) {
     const home = homeOf(g, p.char);
     for (let i = 0; i < steps; i++) {
-      p.pos = (p.pos + 1) % SPACES.length;
+      p.pos = (p.pos + 1) % sizeOf(g);
       if (p.pos === home) { p.cash += RULES.salary; log(g, p.name + ' reaches home and collects ' + money(RULES.salary) + '.', 'good'); }
     }
   }
 
   function travelTo(g, p, to) {
     log(g, p.name + ' travels to ' + spaceAt(g, to).name + '.');
-    advance(g, p, (to - p.pos + SPACES.length) % SPACES.length);
+    advance(g, p, (to - p.pos + sizeOf(g)) % sizeOf(g));
     land(g, p);
   }
 
@@ -222,11 +288,10 @@
           if (gain(g, p, b)) log(g, p.name + ' is home: +' + one(b) + '.', 'good');
           return;
         }
-        const owner = g.players.find(q => q.char === s.char);
-        if (!owner) return;
-        if (p.cash < RULES.rent) return owe(g, p, { cash: RULES.rent, to: owner.seat });
-        p.cash -= RULES.rent; owner.cash += RULES.rent;
-        return log(g, p.name + ' pays ' + owner.name + ' ' + money(RULES.rent) + ' rent.', 'bad');
+        const owners = g.players.filter(q => q.char === s.char).map(q => q.seat);
+        if (!owners.length) return;
+        if (p.cash < RULES.rent) return owe(g, p, { cash: RULES.rent, to: owners });
+        return payRent(g, p, RULES.rent, owners);
       }
       case 'gain':
         if (gain(g, p, s.res)) log(g, s.name + ': ' + p.name + ' gains ' + one(s.res) + '.', 'good');
@@ -284,7 +349,7 @@
 
   function askTravel(g, p) {
     ask(g, p, 'travel', 'Travel to any spot on the board.',
-      SPACES.map((_, i) => ({ v: i, label: spaceAt(g, i).name, space: i })).filter(o => o.v !== p.pos));
+      Array.from({ length: sizeOf(g) }, (_, i) => ({ v: i, label: spaceAt(g, i).name, space: i })).filter(o => o.v !== p.pos));
   }
 
   /* ---------- action cards ---------- */
@@ -451,7 +516,7 @@
   const free = g => g.winner === null && !g.pending && !(g.trade && g.trade.open);
   function bankList(g) {
     if (!free(g) || g.stage !== 'act' || g.blockedRound === g.round || !tradesLeft(g)) return [];
-    return spaceAt(g, cur(g).pos).trade || [];
+    return (spaceAt(g, cur(g).pos).trade || []).filter(r => !g.supply || g.supply[r]);
   }
   // On a two-arrow space: once per turn, any 1 resource for 1 of the two shown. Swapping and selling to the
   // bank in the same turn is not allowed, or buying cheap and swapping into something dear would print money.
@@ -461,11 +526,17 @@
     return s.trade.filter(r => stock(g, r));
   }
   const canAfford = (p, cost) => Object.keys(cost).every(r => p.res[r] >= cost[r]);
+  // What can pay for a milestone: this player's cards, plus their partner's in teams.
+  function together(g, p) {
+    const mate = mateOf(g, p), out = {};
+    RES.forEach(r => { out[r] = p.res[r] + (mate ? mate.res[r] : 0); });
+    return out;
+  }
   function atClaimSpot(g, p) { const s = spaceAt(g, p.pos); return !!s.claim || s.char === p.char; }
   function claimable(g) {
     const p = cur(g);
     if (!free(g) || g.debt || g.stage !== 'act' || !atClaimSpot(g, p)) return [];
-    return [0, 1].filter(i => !p.done[i] && canAfford(p, CHARACTERS[p.char].milestones[i].cost));
+    return [0, 1].filter(i => !p.done[i] && canAfford({ res: together(g, p) }, milestones(p)[i].cost));
   }
 
   // Bundles are {cash, res:{gold:1,...}}. Returns a clean copy, or null if malformed.
@@ -589,11 +660,12 @@
       }
       case 'claim': {
         if (!claimable(g).includes(a.i)) return 'You cannot claim that milestone now.';
-        const m = CHARACTERS[me.char].milestones[a.i];
-        Object.keys(m.cost).forEach(r => { me.res[r] -= m.cost[r]; });
-        me.done[a.i] = true;
+        const m = milestones(me)[a.i];
+        const mate = mateOf(g, me);
+        Object.keys(m.cost).forEach(r => { const mine = Math.min(me.res[r], m.cost[r]); me.res[r] -= mine; if (mate) mate.res[r] -= m.cost[r] - mine; });
+        me.done[a.i] = true; if (mate) mate.done[a.i] = true;
         log(g, me.name + ' completes ' + m.name + '!', 'win');
-        if (me.done[0] && me.done[1]) { g.winner = seat; g.trade = null; log(g, me.name + ' wins Delta Dynasty!', 'win'); }
+        if (me.done.filter(Boolean).length >= (g.goal || 2)) { g.winner = seat; g.trade = null; log(g, me.name + (mate ? ' and ' + mate.name + ' win' : ' wins') + ' Delta Dynasty!', 'win'); }
         return null;
       }
       case 'offer': {
@@ -656,7 +728,7 @@
   /* What a screen controlling these seats may see. Other players' cash, cards, stored seeds and choices are left
      out, as are the order of the deck and the bots' goodwill. Hands are shown once someone has won. */
   function viewFor(g, seats) {
-    const sees = s => g.winner !== null || seats.includes(s);
+    const runs = s => g.winner !== null || seats.includes(s), sees = s => runs(s) || seats.some(x => sameSide(g, x, s)); // partners see each other's cards
     const v = JSON.parse(JSON.stringify(Object.assign({}, g, { deck: g.deck.length, discard: g.discard.length })));
     delete v.goodwill;
     v.bank = {}; v.supply = g.supply || supplyFor(g.players.length);
@@ -665,11 +737,11 @@
     RES.forEach(r => { v.bank[r] = stock(g, r); v.inHands[r] = g.players.reduce((s, p) => s + p.res[r], 0); });
     v.players.forEach(p => { if (!sees(p.seat)) { p.cash = null; p.res = null; if (p.seed) p.seed = 'hidden'; } });
     const d = v.pending;
-    if (d) { if (sees(d.seat)) delete d.ctx; else v.pending = { id: d.id, seat: d.seat, kind: d.kind }; }
-    v.log.forEach(l => { if (l.secret && (g.winner !== null || l.secret.seats.some(sees))) l.text = l.secret.text; delete l.secret; });
+    if (d) { if (runs(d.seat)) delete d.ctx; else v.pending = { id: d.id, seat: d.seat, kind: d.kind }; }
+    v.log.forEach(l => { if (l.secret && (g.winner !== null || l.secret.seats.some(sees))) { l.text = l.secret.text; l.own = true; } delete l.secret; });
     return v;
   }
 
-  root.DD = { createGame, PRINTED, unfairness, spaceAt, homeOf, apply, bankList, swapList, tradesLeft, sellPrice, claimable, atClaimSpot, price, waitingFor, asked, owed, canPay, feels, describe, covers, stock, viewFor, setRng, land, cardEffects, log };
+  root.DD = { createGame, PRINTED, bigBoard, unfairness, slotsFor, charOf, milestones, cannotStart, mateOf, sameSide, together, sizeOf, spaceAt, homeOf, apply, bankList, swapList, tradesLeft, sellPrice, claimable, atClaimSpot, price, waitingFor, asked, owed, canPay, feels, describe, covers, stock, viewFor, setRng, land, cardEffects, log };
   if (typeof module !== 'undefined') module.exports = root.DD;
 })(typeof window !== 'undefined' ? window : globalThis);
